@@ -281,6 +281,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
               <FilterPanel
                 selectedPresetId={activeConfig.presetId}
                 onSelectPreset={applyPreset}
+                onOpenAdjust={() => setActiveTab('adjust')}
               />
             )}
 
@@ -494,6 +495,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 <FilterPanel
                   selectedPresetId={activeConfig.presetId}
                   onSelectPreset={applyPreset}
+                  onOpenAdjust={() => setActiveTab('adjust')}
                 />
               )}
 

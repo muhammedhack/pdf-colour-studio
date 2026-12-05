@@ -110,9 +110,9 @@ export function App() {
                 <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
                   <Palette className="w-5 h-5" />
                 </div>
-                <h3 className="font-bold text-base text-slate-900">25+ Photo-Style Presets</h3>
+                <h3 className="font-bold text-base text-slate-900">Pro Scan & Reading Presets</h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Choose from Sepia, Vintage, Duotone, Hollywood Cinematic, Warm Golden Hour, or monochromatic tints. Filter previews update with zero latency.
+                  Clean shadowed scans with Auto Scan, Scan B&W, and Whiteboard presets, or switch to Warm Paper and Night Invert with zero latency.
                 </p>
               </div>
 

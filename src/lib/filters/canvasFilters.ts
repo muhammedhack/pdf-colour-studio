@@ -1,6 +1,44 @@
 import type { FilterPresetId, ColorAdjustments } from '../../types/filters';
 import { processImageData } from './imageProcessing';
 
+function isDefaultAdjustments(adjustments: ColorAdjustments): boolean {
+  return (
+    adjustments.brightness === 100 &&
+    adjustments.contrast === 100 &&
+    adjustments.saturation === 100 &&
+    adjustments.exposure === 0 &&
+    adjustments.temperature === 0 &&
+    adjustments.hue === 0 &&
+    adjustments.sharpness === 0
+  );
+}
+
+/**
+ * Applies preset & color adjustments directly in-place on an existing canvas,
+ * avoiding duplicate canvas allocation and drawImage copies during export.
+ * Returns the processed ImageData when pixel processing ran (or null if skipped).
+ */
+export function applyFiltersInPlace(
+  canvas: HTMLCanvasElement,
+  presetId: FilterPresetId,
+  adjustments: ColorAdjustments,
+  options?: { skipPutImageData?: boolean }
+): ImageData | null {
+  if (presetId === 'original' && isDefaultAdjustments(adjustments)) {
+    return null;
+  }
+
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  processImageData(imageData, presetId, adjustments);
+  if (!options?.skipPutImageData) {
+    ctx.putImageData(imageData, 0, 0);
+  }
+  return imageData;
+}
+
 /**
  * Renders sourceCanvas onto targetCanvas with full preset & color adjustments applied
  */
@@ -25,16 +63,7 @@ export function applyFiltersToCanvas(
   targetCtx.drawImage(sourceCanvas, 0, 0);
 
   // If original with default adjustments, nothing more needed!
-  const isDefaultAdjustments =
-    adjustments.brightness === 100 &&
-    adjustments.contrast === 100 &&
-    adjustments.saturation === 100 &&
-    adjustments.exposure === 0 &&
-    adjustments.temperature === 0 &&
-    adjustments.hue === 0 &&
-    adjustments.sharpness === 0;
-
-  if (presetId === 'original' && isDefaultAdjustments) {
+  if (presetId === 'original' && isDefaultAdjustments(adjustments)) {
     return;
   }
 

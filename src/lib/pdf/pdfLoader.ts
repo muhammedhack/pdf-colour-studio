@@ -71,21 +71,30 @@ export async function loadPDFDocument(file: File | ArrayBuffer, fileName: string
       fingerprint: doc.fingerprints ? doc.fingerprints[0] : undefined,
     };
 
-    // Extract page dimensions for all pages efficiently
-    const dimensions: PageDimensions[] = [];
-    for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
-      const page = await doc.getPage(pageNum);
-      const viewport = page.getViewport({ scale: 1 });
-      const width = viewport.width;
-      const height = viewport.height;
-      dimensions.push({
-        pageNumber: pageNum,
-        width,
-        height,
-        aspectRatio: width / height,
-        orientation: width > height ? 'landscape' : 'portrait',
-      });
-      page.cleanup();
+    // Extract page dimensions for all pages in parallel batches
+    const dimensions: PageDimensions[] = new Array(pageCount);
+    const BATCH_SIZE = 8;
+    for (let start = 1; start <= pageCount; start += BATCH_SIZE) {
+      const end = Math.min(pageCount, start + BATCH_SIZE - 1);
+      const tasks: Promise<void>[] = [];
+      for (let pageNum = start; pageNum <= end; pageNum++) {
+        tasks.push(
+          doc.getPage(pageNum).then((page) => {
+            const viewport = page.getViewport({ scale: 1 });
+            const width = viewport.width;
+            const height = viewport.height;
+            dimensions[pageNum - 1] = {
+              pageNumber: pageNum,
+              width,
+              height,
+              aspectRatio: width / height,
+              orientation: width > height ? 'landscape' : 'portrait',
+            };
+            page.cleanup();
+          })
+        );
+      }
+      await Promise.all(tasks);
     }
 
     return {

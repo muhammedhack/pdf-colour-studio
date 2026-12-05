@@ -2,7 +2,7 @@ import type { FilterPresetId, ColorAdjustments } from '../../types/filters';
 import {
   isDocumentScanPreset,
   buildAdaptiveBackgroundMap,
-  processDocumentScanPixel,
+  applyDocumentScanPass,
 } from './documentScanner';
 
 /**
@@ -13,44 +13,8 @@ export function clamp(val: number, min: number = 0, max: number = 255): number {
 }
 
 /**
- * Fast RGB to HSL and back for Hue adjustment
- */
-function rotateHue(r: number, g: number, b: number, angleDeg: number): [number, number, number] {
-  if (angleDeg === 0) return [r, g, b];
-  const rad = (angleDeg * Math.PI) / 180;
-  const cosA = Math.cos(rad);
-  const sinA = Math.sin(rad);
-
-  // Matrix hue rotation
-  const rx = (0.213 + cosA * 0.787 - sinA * 0.213) * r +
-             (0.715 - cosA * 0.715 - sinA * 0.715) * g +
-             (0.072 - cosA * 0.072 + sinA * 0.928) * b;
-
-  const gx = (0.213 - cosA * 0.213 + sinA * 0.143) * r +
-             (0.715 + cosA * 0.285 + sinA * 0.140) * g +
-             (0.072 - cosA * 0.072 - sinA * 0.283) * b;
-
-  const bx = (0.213 - cosA * 0.213 - sinA * 0.787) * r +
-             (0.715 - cosA * 0.715 + sinA * 0.715) * g +
-             (0.072 + cosA * 0.928 + sinA * 0.072) * b;
-
-  return [clamp(rx), clamp(gx), clamp(bx)];
-}
-
-/**
- * Maps grayscale luminance to a duo-color gradient
- */
-function duotoneMap(lum: number, c1: [number, number, number], c2: [number, number, number]): [number, number, number] {
-  const t = lum / 255;
-  return [
-    clamp(c1[0] + (c2[0] - c1[0]) * t),
-    clamp(c1[1] + (c2[1] - c1[1]) * t),
-    clamp(c1[2] + (c2[2] - c1[2]) * t),
-  ];
-}
-
-/**
- * Applies a 3x3 unsharp mask convolution kernel for genuine sharpness
+ * Applies a 3x3 unsharp mask convolution kernel using a 3-row rolling buffer
+ * (avoids allocating a full-page copy of the pixel buffer, ~1000x less memory)
  */
 export function applyConvolutionSharpness(
   data: Uint8ClampedArray,
@@ -58,40 +22,53 @@ export function applyConvolutionSharpness(
   height: number,
   sharpnessAmount: number // 0 to 100
 ): void {
-  if (sharpnessAmount <= 0) return;
-  const k = (sharpnessAmount / 100) * 0.8; // kernel strength
+  if (sharpnessAmount <= 0 || width < 3 || height < 3) return;
+  const k = (sharpnessAmount / 100) * 0.8;
   const center = 1 + 4 * k;
   const edge = -k;
 
-  const original = new Uint8ClampedArray(data);
+  const rowStride = width * 4;
+  let rowPrev = new Uint8ClampedArray(rowStride);
+  let rowCurr = new Uint8ClampedArray(rowStride);
+  let rowNext = new Uint8ClampedArray(rowStride);
+
+  rowPrev.set(data.subarray(0, rowStride));
+  rowCurr.set(data.subarray(rowStride, rowStride * 2));
 
   for (let y = 1; y < height - 1; y++) {
-    const rowPrev = (y - 1) * width * 4;
-    const rowCurr = y * width * 4;
-    const rowNext = (y + 1) * width * 4;
+    const nextOffset = (y + 1) * rowStride;
+    rowNext.set(data.subarray(nextOffset, nextOffset + rowStride));
 
+    const outRowOffset = y * rowStride;
     for (let x = 1; x < width - 1; x++) {
-      const idx = rowCurr + x * 4;
-      const idxTop = rowPrev + x * 4;
-      const idxBottom = rowNext + x * 4;
-      const idxLeft = rowCurr + (x - 1) * 4;
-      const idxRight = rowCurr + (x + 1) * 4;
+      const p = x * 4;
+      const outIdx = outRowOffset + p;
 
-      for (let c = 0; c < 3; c++) {
-        const val =
-          original[idx + c] * center +
-          (original[idxTop + c] +
-           original[idxBottom + c] +
-           original[idxLeft + c] +
-           original[idxRight + c]) * edge;
-        data[idx + c] = clamp(val);
-      }
+      const r =
+        rowCurr[p] * center +
+        (rowPrev[p] + rowNext[p] + rowCurr[p - 4] + rowCurr[p + 4]) * edge;
+      const g =
+        rowCurr[p + 1] * center +
+        (rowPrev[p + 1] + rowNext[p + 1] + rowCurr[p - 3] + rowCurr[p + 5]) * edge;
+      const b =
+        rowCurr[p + 2] * center +
+        (rowPrev[p + 2] + rowNext[p + 2] + rowCurr[p - 2] + rowCurr[p + 6]) * edge;
+
+      data[outIdx] = r < 0 ? 0 : r > 255 ? 255 : r;
+      data[outIdx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      data[outIdx + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
     }
+
+    // Rotate row buffers with zero allocations
+    const tmp = rowPrev;
+    rowPrev = rowCurr;
+    rowCurr = rowNext;
+    rowNext = tmp;
   }
 }
 
 /**
- * Main fast pixel processing function that applies both the Preset and the Adjustments in a single pass
+ * Main fast pixel processing function that applies both the Preset and the Adjustments
  */
 export function processImageData(
   imageData: ImageData,
@@ -101,9 +78,7 @@ export function processImageData(
   const data = imageData.data;
   const width = imageData.width;
   const height = imageData.height;
-
-  const isScanPreset = isDocumentScanPreset(presetId);
-  const bgMap = isScanPreset ? buildAdaptiveBackgroundMap(data, width, height) : null;
+  const len = data.length;
 
   const {
     brightness = 100,
@@ -116,119 +91,114 @@ export function processImageData(
     bwThreshold = 128,
   } = adjustments;
 
-  // Pre-calculated multipliers for high performance
+  const hasExposure = exposure !== 0;
+  const hasBrightness = brightness !== 100;
+  const hasContrast = contrast !== 100;
+  const hasSaturation = saturation !== 100;
+  const hasTemperature = temperature !== 0;
+  const hasHue = hue !== 0;
+  const hasAnyPostAdjust =
+    hasExposure || hasBrightness || hasContrast || hasSaturation || hasTemperature || hasHue;
+
+  // Precompute adjustment constants once before pixel loop
   const bMult = brightness / 100;
   const contrastFactor = (259 * (contrast + 255)) / (255 * (259 - contrast));
   const satMult = saturation / 100;
   const expMult = Math.pow(2, exposure / 50);
+  const tempFactor = temperature * 0.5;
 
-  // Precompute color tone targets for duotone/color filters
-  let toneShadow: [number, number, number] = [0, 0, 0];
-  let toneHighlight: [number, number, number] = [255, 255, 255];
-
-  const hasDuotone = [
-    'redTone', 'blueTone', 'greenTone', 'purpleTone',
-    'orangeTone', 'pinkTone', 'yellowTone', 'duotone', 'cinematic'
-  ].includes(presetId);
-
-  if (hasDuotone) {
-    switch (presetId) {
-      case 'redTone':
-        toneShadow = [40, 0, 10];
-        toneHighlight = [255, 210, 215];
-        break;
-      case 'blueTone':
-        toneShadow = [10, 25, 60];
-        toneHighlight = [215, 235, 255];
-        break;
-      case 'greenTone':
-        toneShadow = [10, 40, 20];
-        toneHighlight = [220, 255, 230];
-        break;
-      case 'purpleTone':
-        toneShadow = [35, 10, 50];
-        toneHighlight = [245, 225, 255];
-        break;
-      case 'orangeTone':
-        toneShadow = [45, 15, 0];
-        toneHighlight = [255, 235, 210];
-        break;
-      case 'pinkTone':
-        toneShadow = [45, 10, 30];
-        toneHighlight = [255, 225, 240];
-        break;
-      case 'yellowTone':
-        toneShadow = [40, 35, 0];
-        toneHighlight = [255, 250, 200];
-        break;
-      case 'duotone':
-        toneShadow = [15, 23, 42]; // deep navy slate
-        toneHighlight = [249, 115, 22]; // warm orange coral
-        break;
-      case 'cinematic':
-        toneShadow = [13, 78, 88]; // deep teal
-        toneHighlight = [254, 215, 170]; // warm orange/amber highlight
-        break;
-    }
+  // Precompute 3x3 hue rotation matrix once
+  let h00 = 1, h01 = 0, h02 = 0;
+  let h10 = 0, h11 = 1, h12 = 0;
+  let h20 = 0, h21 = 0, h22 = 1;
+  if (hasHue) {
+    const rad = (hue * Math.PI) / 180;
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    h00 = 0.213 + cosA * 0.787 - sinA * 0.213;
+    h01 = 0.715 - cosA * 0.715 - sinA * 0.715;
+    h02 = 0.072 - cosA * 0.072 + sinA * 0.928;
+    h10 = 0.213 - cosA * 0.213 + sinA * 0.143;
+    h11 = 0.715 + cosA * 0.285 + sinA * 0.140;
+    h12 = 0.072 - cosA * 0.072 - sinA * 0.283;
+    h20 = 0.213 - cosA * 0.213 - sinA * 0.787;
+    h21 = 0.715 - cosA * 0.715 + sinA * 0.715;
+    h22 = 0.072 + cosA * 0.928 + sinA * 0.072;
   }
 
-  let i = 0;
-  const scaleY = bgMap && height > 1 ? (bgMap.gridH - 1) / (height - 1) : 0;
+  // 1. Fast Document Scan Path (zero heap allocations, precomputed LUTs)
+  if (isDocumentScanPreset(presetId)) {
+    const bgMap = buildAdaptiveBackgroundMap(data, width, height);
+    applyDocumentScanPass(data, width, height, presetId, bwThreshold, bgMap);
 
-  for (let y = 0; y < height; y++) {
-    let bgRow0 = 0;
-    let bgRow1 = 0;
-    let fy = 0;
-    let fyInv = 1;
+    if (hasAnyPostAdjust) {
+      for (let i = 0; i < len; i += 4) {
+        if (data[i + 3] === 0) continue;
+        let r = data[i];
+        let g = data[i + 1];
+        let b = data[i + 2];
 
-    if (bgMap) {
-      const gy = y * scaleY;
-      const gy0 = Math.floor(gy);
-      const gy1 = Math.min(bgMap.gridH - 1, gy0 + 1);
-      fy = gy - gy0;
-      fyInv = 1 - fy;
-      bgRow0 = gy0 * bgMap.gridW;
-      bgRow1 = gy1 * bgMap.gridW;
+        if (hasExposure) {
+          r *= expMult;
+          g *= expMult;
+          b *= expMult;
+        }
+        if (hasBrightness) {
+          r *= bMult;
+          g *= bMult;
+          b *= bMult;
+        }
+        if (hasContrast) {
+          r = (r - 128) * contrastFactor + 128;
+          g = (g - 128) * contrastFactor + 128;
+          b = (b - 128) * contrastFactor + 128;
+        }
+        if (hasSaturation) {
+          const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = gray + (r - gray) * satMult;
+          g = gray + (g - gray) * satMult;
+          b = gray + (b - gray) * satMult;
+        }
+        if (hasTemperature) {
+          r += tempFactor;
+          b -= tempFactor;
+        }
+        if (hasHue) {
+          const rx = h00 * r + h01 * g + h02 * b;
+          const gx = h10 * r + h11 * g + h12 * b;
+          const bx = h20 * r + h21 * g + h22 * b;
+          r = rx;
+          g = gx;
+          b = bx;
+        }
+
+        data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+        data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+        data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+      }
     }
 
-    for (let x = 0; x < width; x++, i += 4) {
-      let r = data[i];
-      let g = data[i + 1];
-      let b = data[i + 2];
-      const a = data[i + 3];
+    if (sharpness > 0) {
+      applyConvolutionSharpness(data, width, height, sharpness);
+    }
+    return;
+  }
 
-      // Skip transparent pixels
-      if (a === 0) continue;
+  // 2. Standard & Reading Presets + Post-Adjustments Unified Loop
+  const bwWindowHalf = 20;
+  const bwHigh = bwThreshold + bwWindowHalf;
+  const bwLow = bwThreshold - bwWindowHalf;
+  const bwSpan = 2 * bwWindowHalf;
 
-      // 1. Base Preset Transform
-      if (bgMap) {
-        const x0 = bgMap.xIdx0[x];
-        const x1 = bgMap.xIdx1[x];
-        const fx = bgMap.xFrac[x];
-        const fxInv = 1 - fx;
+  for (let i = 0; i < len; i += 4) {
+    if (data[i + 3] === 0) continue;
 
-        const w00 = fxInv * fyInv;
-        const w10 = fx * fyInv;
-        const w01 = fxInv * fy;
-        const w11 = fx * fy;
+    let r = data[i];
+    let g = data[i + 1];
+    let b = data[i + 2];
 
-        const idx00 = bgRow0 + x0;
-        const idx10 = bgRow0 + x1;
-        const idx01 = bgRow1 + x0;
-        const idx11 = bgRow1 + x1;
-
-        const bgR = bgMap.r[idx00] * w00 + bgMap.r[idx10] * w10 + bgMap.r[idx01] * w01 + bgMap.r[idx11] * w11;
-        const bgG = bgMap.g[idx00] * w00 + bgMap.g[idx10] * w10 + bgMap.g[idx01] * w01 + bgMap.g[idx11] * w11;
-        const bgB = bgMap.b[idx00] * w00 + bgMap.b[idx10] * w10 + bgMap.b[idx01] * w01 + bgMap.b[idx11] * w11;
-
-        const scanned = processDocumentScanPixel(r, g, b, bgR, bgG, bgB, presetId, bwThreshold);
-        r = scanned[0];
-        g = scanned[1];
-        b = scanned[2];
-      } else {
-        switch (presetId) {
+    switch (presetId) {
       case 'original':
-        // no modification
         break;
 
       case 'grayscale': {
@@ -240,36 +210,24 @@ export function processImageData(
       }
 
       case 'blackAndWhite': {
-        // Document Text-Preserving Black & White (Scanner / Photocopy grade)
-        const maxC = Math.max(r, g, b);
-        const minC = Math.min(r, g, b);
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
         const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-
-        // Standard perceived luminance
         let lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        // Preserve colored text (blue links, red warnings, colored headings, pastel text)
-        // so they don't get washed out as white paper
         if (sat > 0.15 && lum < 240) {
-          lum = lum * (1 - sat * 0.45);
+          lum *= 1 - sat * 0.45;
         }
-
-        // Smooth anti-aliased high-contrast binarization
-        const t = bwThreshold;
-        const windowHalf = 20;
 
         let bw: number;
-        if (lum >= t + windowHalf) {
-          bw = 255; // pure clean white paper
-        } else if (lum <= t - windowHalf) {
-          bw = 0;   // crisp deep black text
+        if (lum >= bwHigh) {
+          bw = 255;
+        } else if (lum <= bwLow) {
+          bw = 0;
         } else {
-          // Hermite smoothstep for anti-aliasing edges so text curves are not jagged or broken
-          const norm = (lum - (t - windowHalf)) / (2 * windowHalf);
-          const smooth = norm * norm * (3 - 2 * norm);
-          bw = smooth * 255;
+          const norm = (lum - bwLow) / bwSpan;
+          bw = norm * norm * (3 - 2 * norm) * 255;
         }
-
         r = bw;
         g = bw;
         b = bw;
@@ -278,7 +236,7 @@ export function processImageData(
 
       case 'highContrast': {
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const hc = ((lum - 128) * 1.6) + 128;
+        const hc = (lum - 128) * 1.6 + 128;
         r = (r - lum) * 1.2 + hc;
         g = (g - lum) * 1.2 + hc;
         b = (b - lum) * 1.2 + hc;
@@ -309,64 +267,10 @@ export function processImageData(
         break;
       }
 
-      case 'vintage': {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        r = r * 0.9 + lum * 0.1 + 20;
-        g = g * 0.85 + lum * 0.15 + 15;
-        b = b * 0.7 + lum * 0.2;
-        break;
-      }
-
-      case 'warm': {
-        r = r * 1.1 + 10;
-        g = g * 1.02;
-        b = b * 0.88 - 8;
-        break;
-      }
-
-      case 'cool': {
-        r = r * 0.88 - 5;
-        g = g * 1.02;
-        b = b * 1.14 + 12;
-        break;
-      }
-
-      case 'faded': {
-        // lift blacks and compress highlights
-        r = r * 0.75 + 40;
-        g = g * 0.75 + 40;
-        b = b * 0.75 + 40;
-        break;
-      }
-
-      case 'retro': {
-        r = r * 1.15 + 12;
-        g = g * 0.95 + 8;
-        b = b * 0.75;
-        break;
-      }
-
       case 'invertColors': {
         r = 255 - r;
         g = 255 - g;
         b = 255 - b;
-        break;
-      }
-
-      case 'negative': {
-        // Film negative with enhanced curves
-        r = Math.pow((255 - r) / 255, 1.2) * 255;
-        g = Math.pow((255 - g) / 255, 1.2) * 255;
-        b = Math.pow((255 - b) / 255, 1.2) * 255;
-        break;
-      }
-
-      case 'monochrome': {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const stark = ((lum - 128) * 1.8) + 128;
-        r = stark;
-        g = stark;
-        b = stark;
         break;
       }
 
@@ -376,78 +280,50 @@ export function processImageData(
         b = (b - 128) * 0.85 + 130;
         break;
       }
+    }
 
-      case 'redTone':
-      case 'blueTone':
-      case 'greenTone':
-      case 'purpleTone':
-      case 'orangeTone':
-      case 'pinkTone':
-      case 'yellowTone':
-      case 'duotone':
-      case 'cinematic': {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const mapped = duotoneMap(lum, toneShadow, toneHighlight);
-        r = mapped[0];
-        g = mapped[1];
-        b = mapped[2];
-        break;
+    if (hasAnyPostAdjust) {
+      if (hasExposure) {
+        r *= expMult;
+        g *= expMult;
+        b *= expMult;
       }
-        }
+      if (hasBrightness) {
+        r *= bMult;
+        g *= bMult;
+        b *= bMult;
       }
-
-    // 2. Adjustments: Exposure
-    if (exposure !== 0) {
-      r *= expMult;
-      g *= expMult;
-      b *= expMult;
+      if (hasContrast) {
+        r = (r - 128) * contrastFactor + 128;
+        g = (g - 128) * contrastFactor + 128;
+        b = (b - 128) * contrastFactor + 128;
+      }
+      if (hasSaturation) {
+        const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = gray + (r - gray) * satMult;
+        g = gray + (g - gray) * satMult;
+        b = gray + (b - gray) * satMult;
+      }
+      if (hasTemperature) {
+        r += tempFactor;
+        b -= tempFactor;
+      }
+      if (hasHue) {
+        const rx = h00 * r + h01 * g + h02 * b;
+        const gx = h10 * r + h11 * g + h12 * b;
+        const bx = h20 * r + h21 * g + h22 * b;
+        r = rx;
+        g = gx;
+        b = bx;
+      }
     }
 
-    // 3. Adjustments: Brightness
-    if (brightness !== 100) {
-      r *= bMult;
-      g *= bMult;
-      b *= bMult;
-    }
-
-    // 4. Adjustments: Contrast
-    if (contrast !== 100) {
-      r = ((r - 128) * contrastFactor) + 128;
-      g = ((g - 128) * contrastFactor) + 128;
-      b = ((b - 128) * contrastFactor) + 128;
-    }
-
-    // 5. Adjustments: Saturation
-    if (saturation !== 100) {
-      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = gray + (r - gray) * satMult;
-      g = gray + (g - gray) * satMult;
-      b = gray + (b - gray) * satMult;
-    }
-
-    // 6. Adjustments: Temperature
-    if (temperature !== 0) {
-      const tempFactor = temperature * 0.5;
-      r += tempFactor;
-      b -= tempFactor;
-    }
-
-    // 7. Adjustments: Hue
-    if (hue !== 0) {
-      const [hr, hg, hb] = rotateHue(r, g, b, hue);
-      r = hr;
-      g = hg;
-      b = hb;
-    }
-
-      data[i] = clamp(r);
-      data[i + 1] = clamp(g);
-      data[i + 2] = clamp(b);
-    }
+    data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+    data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+    data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
   }
 
-  // 8. Genuine Sharpness (Convolution Unsharp Mask)
   if (sharpness > 0) {
-    applyConvolutionSharpness(data, imageData.width, imageData.height, sharpness);
+    applyConvolutionSharpness(data, width, height, sharpness);
   }
 }

@@ -1,4 +1,4 @@
-export type FilterCategory = 'scanner' | 'basic' | 'artistic' | 'color' | 'special';
+export type FilterCategory = 'scanner' | 'basic' | 'reading';
 
 export type FilterPresetId =
   // Google Drive Style Document Scan Filters
@@ -7,35 +7,17 @@ export type FilterPresetId =
   | 'driveBW'
   | 'driveGray'
   | 'driveWhiteboard'
-  // Basic Filters
+  // Basic Document & Print Filters
   | 'original'
   | 'grayscale'
   | 'blackAndWhite'
   | 'highContrast'
   | 'light'
   | 'dark'
-  // Artistic Filters
+  // Reading & Accessibility Filters
+  | 'softContrast'
   | 'sepia'
-  | 'vintage'
-  | 'warm'
-  | 'cool'
-  | 'faded'
-  | 'retro'
-  // Color Filters
-  | 'redTone'
-  | 'blueTone'
-  | 'greenTone'
-  | 'purpleTone'
-  | 'orangeTone'
-  | 'pinkTone'
-  | 'yellowTone'
-  // Special Filters
-  | 'invertColors'
-  | 'negative'
-  | 'monochrome'
-  | 'duotone'
-  | 'cinematic'
-  | 'softContrast';
+  | 'invertColors';
 
 export interface ColorAdjustments {
   brightness: number; // 0 - 200%, default 100

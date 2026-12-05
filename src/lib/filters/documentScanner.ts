@@ -277,6 +277,182 @@ export function buildAdaptiveBackgroundMap(
   return { gridW, gridH, r: gridR, g: gridG, b: gridB, xIdx0, xIdx1, xFrac };
 }
 
+function buildInkGammaLut(gamma: number): Float32Array {
+  const lut = new Float32Array(187);
+  for (let i = 0; i <= 185; i++) {
+    lut[i] = 185 * Math.pow(i / 185, gamma);
+  }
+  lut[186] = 185;
+  return lut;
+}
+
+const INK_LUT_124 = buildInkGammaLut(1.24);
+const INK_LUT_110 = buildInkGammaLut(1.1);
+const INK_LUT_118 = buildInkGammaLut(1.18);
+const INK_LUT_134 = buildInkGammaLut(1.34);
+
+function lookupInkLum(postLum: number, lut: Float32Array): number {
+  if (postLum <= 0) return 0;
+  if (postLum >= 185) return postLum;
+  const idx = postLum | 0;
+  const frac = postLum - idx;
+  return lut[idx] + (lut[idx + 1] - lut[idx]) * frac;
+}
+
+/**
+ * High-speed zero-allocation document scan pass over an entire ImageData buffer.
+ * Switches on presetId once outside the pixel loop and uses precomputed gamma LUTs.
+ */
+export function applyDocumentScanPass(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  presetId: FilterPresetId,
+  bwThreshold: number,
+  bgMap: AdaptiveBackgroundMap
+): void {
+  const { gridW, gridH, r: mapR, g: mapG, b: mapB, xIdx0, xIdx1, xFrac } = bgMap;
+  const scaleY = height > 1 ? (gridH - 1) / (height - 1) : 0;
+
+  let whitenMinLum = 205;
+  let whitenFullLum = 236;
+  let whitenMaxSat = 0.22;
+  let inkMaxLum = 228;
+  let satBoost = 1.26;
+  let inkLut = INK_LUT_124;
+
+  if (presetId === 'driveColor') {
+    whitenMinLum = 220;
+    whitenFullLum = 242;
+    whitenMaxSat = 0.18;
+    inkMaxLum = 232;
+    satBoost = 1.14;
+    inkLut = INK_LUT_110;
+  } else if (presetId === 'driveWhiteboard') {
+    whitenMinLum = 195;
+    whitenFullLum = 224;
+    whitenMaxSat = 0.25;
+    inkMaxLum = 224;
+    satBoost = 1.44;
+    inkLut = INK_LUT_134;
+  }
+
+  const whitenSpan = whitenFullLum - whitenMinLum;
+  const isBW = presetId === 'driveBW';
+  const isGray = presetId === 'driveGray';
+  const bwWindowHalf = 18;
+  const bwHigh = bwThreshold + bwWindowHalf;
+  const bwLow = bwThreshold - bwWindowHalf;
+  const bwSpan = 2 * bwWindowHalf;
+
+  let i = 0;
+
+  for (let y = 0; y < height; y++) {
+    const gy = y * scaleY;
+    const gy0 = gy | 0;
+    const gy1 = gy0 + 1 < gridH ? gy0 + 1 : gridH - 1;
+    const fy = gy - gy0;
+    const fyInv = 1 - fy;
+    const bgRow0 = gy0 * gridW;
+    const bgRow1 = gy1 * gridW;
+
+    for (let x = 0; x < width; x++, i += 4) {
+      if (data[i + 3] === 0) continue;
+
+      const x0 = xIdx0[x];
+      const x1 = xIdx1[x];
+      const fx = xFrac[x];
+      const fxInv = 1 - fx;
+
+      const w00 = fxInv * fyInv;
+      const w10 = fx * fyInv;
+      const w01 = fxInv * fy;
+      const w11 = fx * fy;
+
+      const idx00 = bgRow0 + x0;
+      const idx10 = bgRow0 + x1;
+      const idx01 = bgRow1 + x0;
+      const idx11 = bgRow1 + x1;
+
+      const bgR = mapR[idx00] * w00 + mapR[idx10] * w10 + mapR[idx01] * w01 + mapR[idx11] * w11;
+      const bgG = mapG[idx00] * w00 + mapG[idx10] * w10 + mapG[idx01] * w01 + mapG[idx11] * w11;
+      const bgB = mapB[idx00] * w00 + mapB[idx10] * w10 + mapB[idx01] * w01 + mapB[idx11] * w11;
+
+      let nr = (data[i] / bgR) * 255;
+      let ng = (data[i + 1] / bgG) * 255;
+      let nb = (data[i + 2] / bgB) * 255;
+
+      if (nr > 255) nr = 255;
+      if (ng > 255) ng = 255;
+      if (nb > 255) nb = 255;
+
+      const lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+
+      if (isGray) {
+        let gray = lum;
+        if (gray > 218) {
+          const tLum = gray >= 240 ? 1 : (gray - 218) / 22;
+          gray += (255 - gray) * tLum;
+        } else if (gray < 185) {
+          gray = lookupInkLum(gray, INK_LUT_118);
+        }
+        data[i] = gray;
+        data[i + 1] = gray;
+        data[i + 2] = gray;
+        continue;
+      }
+
+      const maxC = nr > ng ? (nr > nb ? nr : nb) : ng > nb ? ng : nb;
+      const minC = nr < ng ? (nr < nb ? nr : nb) : ng < nb ? ng : nb;
+      const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+
+      if (isBW) {
+        let adjLum = lum;
+        if (sat > 0.12 && adjLum < 245) {
+          adjLum *= 1 - sat * 0.42;
+        }
+        let bw: number;
+        if (adjLum >= bwHigh) {
+          bw = 255;
+        } else if (adjLum <= bwLow) {
+          bw = 0;
+        } else {
+          const norm = (adjLum - bwLow) / bwSpan;
+          bw = norm * norm * (3 - 2 * norm) * 255;
+        }
+        data[i] = bw;
+        data[i + 1] = bw;
+        data[i + 2] = bw;
+        continue;
+      }
+
+      // Color scan variants (driveAuto, driveColor, driveWhiteboard)
+      if (lum > whitenMinLum && sat < whitenMaxSat) {
+        const tLum = lum >= whitenFullLum ? 1 : (lum - whitenMinLum) / whitenSpan;
+        const tSat = 1 - sat / whitenMaxSat;
+        const whiten = tLum * tSat;
+        nr += (255 - nr) * whiten;
+        ng += (255 - ng) * whiten;
+        nb += (255 - nb) * whiten;
+      }
+
+      const postLum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+      if (postLum < inkMaxLum) {
+        const targetLum = postLum < 185 ? lookupInkLum(postLum, inkLut) : postLum;
+        const inkScale = postLum > 1 ? targetLum / postLum : 1;
+
+        nr = targetLum + (nr * inkScale - targetLum) * satBoost;
+        ng = targetLum + (ng * inkScale - targetLum) * satBoost;
+        nb = targetLum + (nb * inkScale - targetLum) * satBoost;
+      }
+
+      data[i] = nr;
+      data[i + 1] = ng;
+      data[i + 2] = nb;
+    }
+  }
+}
+
 /**
  * Applies Google Drive-grade document scan enhancement to a single pixel
  * given its interpolated local paper background (bgR, bgG, bgB).

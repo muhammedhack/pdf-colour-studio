@@ -126,10 +126,12 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
         let baseCanvas = baseCanvasesRef.current.get(pageNum);
         if (!baseCanvas) {
           const page = await doc.getPage(pageNum);
-          const viewport = page.getViewport({ scale: 0.28 });
+          const baseViewport = page.getViewport({ scale: 1 });
+          const thumbScale = Math.min(0.28, 220 / Math.max(1, baseViewport.width, baseViewport.height));
+          const viewport = page.getViewport({ scale: thumbScale });
           baseCanvas = document.createElement('canvas');
-          baseCanvas.width = Math.floor(viewport.width);
-          baseCanvas.height = Math.floor(viewport.height);
+          baseCanvas.width = Math.max(1, Math.floor(viewport.width));
+          baseCanvas.height = Math.max(1, Math.floor(viewport.height));
 
           const ctx = baseCanvas.getContext('2d');
           if (ctx) {
@@ -146,7 +148,14 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
           // Evict oldest cached base canvas if exceeding limit to prevent memory bloat
           if (baseCanvasesRef.current.size >= maxCachedCanvases) {
             const firstKey = baseCanvasesRef.current.keys().next().value;
-            if (firstKey) baseCanvasesRef.current.delete(firstKey);
+            if (firstKey) {
+              const evicted = baseCanvasesRef.current.get(firstKey);
+              baseCanvasesRef.current.delete(firstKey);
+              if (evicted) {
+                evicted.width = 0;
+                evicted.height = 0;
+              }
+            }
           }
           baseCanvasesRef.current.set(pageNum, baseCanvas);
         }
@@ -154,7 +163,9 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
         const config = getPageConfig(pageNum);
         const filtered = document.createElement('canvas');
         applyFiltersToCanvas(baseCanvas, filtered, config.presetId, config.adjustments);
-        const dataUrl = filtered.toDataURL('image/jpeg', 0.8);
+        const dataUrl = filtered.toDataURL('image/jpeg', 0.72);
+        filtered.width = 0;
+        filtered.height = 0;
 
         setRenderedThumbs((prev) => {
           const next = new Map(prev);
@@ -163,7 +174,7 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
         });
 
         // Yield execution to keep main thread fluid
-        await new Promise((r) => setTimeout(r, 10));
+        await new Promise((r) => setTimeout(r, 4));
       } catch (err) {
         console.error(`Failed to render thumbnail for page ${pageNum}:`, err);
       }
@@ -198,25 +209,27 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
     processQueue();
   }, [doc, totalPages, currentPage, processQueue]);
 
-  // Re-run filter on cached thumbnails whenever page configs update
+  // Re-run filter on cached thumbnails whenever page configs update (not on plain page switches)
   useEffect(() => {
     const timer = setTimeout(() => {
       setRenderedThumbs((prev) => {
         if (prev.size === 0) return prev;
         const next = new Map(prev);
+        const filtered = document.createElement('canvas');
         baseCanvasesRef.current.forEach((baseCanvas, p) => {
           if (prev.has(p)) {
             const config = getPageConfig(p);
-            const filtered = document.createElement('canvas');
             applyFiltersToCanvas(baseCanvas, filtered, config.presetId, config.adjustments);
-            next.set(p, filtered.toDataURL('image/jpeg', 0.8));
+            next.set(p, filtered.toDataURL('image/jpeg', 0.72));
           }
         });
+        filtered.width = 0;
+        filtered.height = 0;
         return next;
       });
     }, 80);
     return () => clearTimeout(timer);
-  }, [getPageConfig, currentPage]);
+  }, [getPageConfig]);
 
   return (
     <div className="flex flex-col h-full bg-slate-50/70 border-r border-slate-200/80">

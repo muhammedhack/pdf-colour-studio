@@ -69,9 +69,15 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
     });
   }, [filterConfig]);
 
-  // 1. Render Base PDF Page whenever currentPage or zoomScale changes
+  const renderFilteredDisplayRef = useRef(renderFilteredDisplay);
+  useEffect(() => {
+    renderFilteredDisplayRef.current = renderFilteredDisplay;
+  }, [renderFilteredDisplay]);
+
+  // 1. Render Base PDF Page whenever currentPage or zoomScale changes (never re-runs on filter changes)
   useEffect(() => {
     let isCancelled = false;
+    let prefetchTimer: number | null = null;
     setIsRenderingBase(true);
 
     const renderBasePage = async () => {
@@ -89,7 +95,18 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
           const cssHeight = Math.round(pristine.height / dpr);
           setDisplayDimensions({ width: cssWidth, height: cssHeight });
           setIsRenderingBase(false);
-          renderFilteredDisplay();
+          renderFilteredDisplayRef.current();
+
+          // Prefetch adjacent pages during idle time for instant next/prev navigation
+          prefetchTimer = window.setTimeout(() => {
+            if (isCancelled) return;
+            if (currentPage < totalPages) {
+              void renderer.prefetchPage(currentPage + 1, renderScale);
+            }
+            if (currentPage > 1) {
+              void renderer.prefetchPage(currentPage - 1, renderScale);
+            }
+          }, 120);
         }
       } catch (err: unknown) {
         if (!isCancelled) {
@@ -103,9 +120,12 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
 
     return () => {
       isCancelled = true;
+      if (prefetchTimer !== null) {
+        window.clearTimeout(prefetchTimer);
+      }
       renderer.cancelPageRender(currentPage);
     };
-  }, [renderer, currentPage, zoomScale, isMobile, renderFilteredDisplay]);
+  }, [renderer, currentPage, totalPages, zoomScale, isMobile]);
 
   // Trigger fast instant filter update whenever filterConfig changes
   useEffect(() => {

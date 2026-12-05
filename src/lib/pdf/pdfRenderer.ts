@@ -66,7 +66,7 @@ export class PDFPageRenderer {
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
 
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Could not get 2D canvas context.');
     }
@@ -98,9 +98,16 @@ export class PDFPageRenderer {
     // Cache pristine canvas
     if (!customCanvas) {
       if (this.pristineCanvasCache.size >= this.maxCacheSize) {
-        // Evict oldest entry
+        // Evict oldest entry and release GPU/canvas memory
         const firstKey = this.pristineCanvasCache.keys().next().value;
-        if (firstKey) this.pristineCanvasCache.delete(firstKey);
+        if (firstKey) {
+          const evicted = this.pristineCanvasCache.get(firstKey);
+          this.pristineCanvasCache.delete(firstKey);
+          if (evicted) {
+            evicted.width = 0;
+            evicted.height = 0;
+          }
+        }
       }
       this.pristineCanvasCache.set(cacheKey, canvas);
     }
@@ -109,10 +116,30 @@ export class PDFPageRenderer {
   }
 
   /**
+   * Silently pre-renders a page into cache in the background for instant page turns
+   */
+  public async prefetchPage(pageNumber: number, scale: number = 1.5): Promise<void> {
+    if (pageNumber < 1 || pageNumber > this.doc.numPages) return;
+    const cacheKey = `${pageNumber}_${scale.toFixed(2)}`;
+    if (this.pristineCanvasCache.has(cacheKey) || this.activeRenderTasks.has(pageNumber)) {
+      return;
+    }
+    try {
+      await this.renderPagePristine(pageNumber, scale);
+    } catch {
+      // Ignore cancellation or prefetch errors
+    }
+  }
+
+  /**
    * Clear cache to free memory
    */
   public clearCache(): void {
     this.cancelAll();
+    for (const canvas of this.pristineCanvasCache.values()) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     this.pristineCanvasCache.clear();
   }
 }

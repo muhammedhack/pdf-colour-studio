@@ -1,9 +1,15 @@
 import * as pdfjs from 'pdfjs-dist';
-import { jsPDF } from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import type { PageDimensions, ExportQuality, ExportProgress, CompressionMode } from '../../types/pdf';
 import type { PageFilterConfig } from '../../types/filters';
-import { applyFiltersToCanvas } from '../filters/canvasFilters';
+import { applyFiltersInPlace } from '../filters/canvasFilters';
+import {
+  resolveSafeExportScale,
+  yieldToUi,
+  canvasToImageBytes,
+  renderFilterAndEncodePage,
+  appendEncodedPageToPdf,
+} from './fastPdfExportHelper';
 
 export interface ExportOptions {
   doc: pdfjs.PDFDocumentProxy;
@@ -27,7 +33,7 @@ function triggerBlobDownload(data: BlobPart, downloadName: string, mimeType: str
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 /**
@@ -47,26 +53,9 @@ function isDefaultPageConfig(config: PageFilterConfig): boolean {
   );
 }
 
-function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Failed to encode filtered page to PNG.'));
-        return;
-      }
-      blob.arrayBuffer().then((buf) => resolve(new Uint8Array(buf))).catch(reject);
-    }, 'image/png');
-  });
-}
-
-const DPI_SCALES: Record<ExportQuality, number> = {
-  standard: 150 / 72, // ~2.08x
-  high: 220 / 72,     // ~3.05x (ultra crisp)
-  print: 300 / 72,    // ~4.17x (archival print)
-};
-
 /**
- * Exports all or selected pages into a new downloadable PDF document using jsPDF with smart compression
+ * Exports all pages into a downloadable PDF using pipelined double-buffered rendering,
+ * pixel-safe DPI bounds, and native C++ Deflate / direct JPEG embedding.
  */
 export async function exportFilteredPDF({
   doc,
@@ -81,7 +70,6 @@ export async function exportFilteredPDF({
   shouldCancel,
 }: ExportOptions): Promise<void> {
   const totalPages = doc.numPages;
-  const scale = DPI_SCALES[quality] || DPI_SCALES.high;
 
   // Original / As-Is (No Compression): Keep untouched pages as original vectors via pdf-lib
   if (compressionMode === 'original' && arrayBuffer && arrayBuffer.byteLength > 0) {
@@ -94,130 +82,19 @@ export async function exportFilteredPDF({
       }
     }
 
-    // If no filters/adjustments applied anywhere, export current PDF bytes directly
     if (!anyModified) {
-      if (onProgress) {
-        onProgress({
-          currentPage: totalPages,
-          totalPages,
-          percentage: 90,
-          statusText: 'Preparing PDF document...',
-          isExporting: true,
-          canCancel: false,
-        });
-      }
-      const cleanName = fileName.replace(/\.[^/.]+$/, '');
-      triggerBlobDownload(new Uint8Array(arrayBuffer), `${cleanName}_filtered.pdf`, 'application/pdf');
-      if (onProgress) {
-        onProgress({
-          currentPage: totalPages,
-          totalPages,
-          percentage: 100,
-          statusText: 'Download completed successfully!',
-          isExporting: false,
-          canCancel: false,
-        });
-      }
-      return;
-    }
-
-    // Hybrid Vector + Uncompressed PNG export: keep untouched pages in original vector state
-    const srcDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
-    const outDoc = await PDFDocument.create();
-
-    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-      if (shouldCancel && shouldCancel()) {
-        throw new Error('Export was cancelled by user.');
-      }
-
-      const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
-      const isUnmodified = isDefaultPageConfig(filterConfig);
-
-      if (onProgress) {
-        onProgress({
-          currentPage: pageNum,
-          totalPages,
-          percentage: Math.round(((pageNum - 1) / totalPages) * 100),
-          statusText: isUnmodified
-            ? `Preserving original vector page ${pageNum} of ${totalPages}...`
-            : `Rendering filtered page ${pageNum} of ${totalPages} (uncompressed)...`,
-          isExporting: true,
-          canCancel: true,
-        });
-      }
-
-      if (isUnmodified) {
-        const [copiedPage] = await outDoc.copyPages(srcDoc, [pageNum - 1]);
-        outDoc.addPage(copiedPage);
-      } else {
-        const page = await doc.getPage(pageNum);
-        const viewport = page.getViewport({ scale });
-        const originalDim = dimensions[pageNum - 1] || {
-          width: viewport.width / scale,
-          height: viewport.height / scale,
-          orientation: viewport.width > viewport.height ? 'landscape' : 'portrait',
-        };
-
-        const sourceCanvas = document.createElement('canvas');
-        sourceCanvas.width = Math.floor(viewport.width);
-        sourceCanvas.height = Math.floor(viewport.height);
-
-        const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) throw new Error('Could not get 2D rendering context.');
-
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
-
-        await page.render({
-          canvasContext: ctx,
-          viewport,
-          canvas: null,
-        }).promise;
-        page.cleanup();
-
-        const filteredCanvas = document.createElement('canvas');
-        applyFiltersToCanvas(
-          sourceCanvas,
-          filteredCanvas,
-          filterConfig.presetId,
-          filterConfig.adjustments
-        );
-
-        sourceCanvas.width = 0;
-        sourceCanvas.height = 0;
-
-        const pngBytes = await canvasToPngBytes(filteredCanvas);
-        filteredCanvas.width = 0;
-        filteredCanvas.height = 0;
-
-        const pngImage = await outDoc.embedPng(pngBytes);
-        const newPage = outDoc.addPage([originalDim.width, originalDim.height]);
-        newPage.drawImage(pngImage, {
-          x: 0,
-          y: 0,
-          width: originalDim.width,
-          height: originalDim.height,
-        });
-      }
-    }
-
-    if (onProgress) {
-      onProgress({
+      onProgress?.({
         currentPage: totalPages,
         totalPages,
-        percentage: 99,
-        statusText: 'Assembling original-quality PDF document...',
+        percentage: 90,
+        statusText: 'Preparing original PDF document...',
         isExporting: true,
         canCancel: false,
       });
-    }
-
-    const outBytes = await outDoc.save({ useObjectStreams: false });
-    const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
-
-    if (onProgress) {
-      onProgress({
+      await yieldToUi();
+      const cleanName = fileName.replace(/\.[^/.]+$/, '');
+      triggerBlobDownload(new Uint8Array(arrayBuffer), `${cleanName}_filtered.pdf`, 'application/pdf');
+      onProgress?.({
         currentPage: totalPages,
         totalPages,
         percentage: 100,
@@ -225,146 +102,89 @@ export async function exportFilteredPDF({
         isExporting: false,
         canCancel: false,
       });
-    }
-    return;
-  }
-
-  let pdfDoc: jsPDF | null = null;
-
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    if (shouldCancel && shouldCancel()) {
-      throw new Error('Export was cancelled by user.');
+      return;
     }
 
-    if (onProgress) {
-      onProgress({
-        currentPage: pageNum,
-        totalPages,
-        percentage: Math.round(((pageNum - 1) / totalPages) * 100),
-        statusText: `Rendering & smart-compressing page ${pageNum} of ${totalPages}...`,
-        isExporting: true,
-        canCancel: true,
-      });
+    const srcDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+    const outDoc = await PDFDocument.create();
+    const workCanvases = [document.createElement('canvas'), document.createElement('canvas')];
+    let pendingCommit: Promise<void> | null = null;
+
+    try {
+      for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        if (shouldCancel?.()) {
+          throw new Error('Export was cancelled by user.');
+        }
+
+        const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
+        const isUnmodified = isDefaultPageConfig(filterConfig);
+
+        onProgress?.({
+          currentPage: pageNum,
+          totalPages,
+          percentage: Math.max(2, Math.round(((pageNum - 1) / totalPages) * 94)),
+          statusText: isUnmodified
+            ? `Preserving original vector page ${pageNum} of ${totalPages}...`
+            : `Processing page ${pageNum} of ${totalPages}...`,
+          isExporting: true,
+          canCancel: true,
+        });
+        await yieldToUi();
+
+        if (isUnmodified) {
+          if (pendingCommit) {
+            await pendingCommit;
+            pendingCommit = null;
+          }
+          const [copiedPage] = await outDoc.copyPages(srcDoc, [pageNum - 1]);
+          outDoc.addPage(copiedPage);
+        } else {
+          const canvas = workCanvases[(pageNum - 1) & 1];
+          const { widthPt, heightPt, encodePromise } = await renderFilterAndEncodePage(
+            doc,
+            pageNum,
+            quality,
+            dimensions,
+            filterConfig,
+            'original',
+            canvas
+          );
+
+          if (pendingCommit) {
+            await pendingCommit;
+          }
+
+          pendingCommit = encodePromise.then((encoded) =>
+            appendEncodedPageToPdf(outDoc, encoded, widthPt, heightPt)
+          );
+        }
+      }
+
+      if (pendingCommit) {
+        await pendingCommit;
+      }
+    } finally {
+      workCanvases[0].width = 0;
+      workCanvases[0].height = 0;
+      workCanvases[1].width = 0;
+      workCanvases[1].height = 0;
     }
 
-    // 1. Render original page at export DPI scale
-    const page = await doc.getPage(pageNum);
-    const viewport = page.getViewport({ scale });
-    const originalDim = dimensions[pageNum - 1] || {
-      width: viewport.width / scale,
-      height: viewport.height / scale,
-      orientation: viewport.width > viewport.height ? 'landscape' : 'portrait',
-    };
-
-    const widthPt = originalDim.width;
-    const heightPt = originalDim.height;
-    const orientation = originalDim.orientation;
-
-    const sourceCanvas = document.createElement('canvas');
-    sourceCanvas.width = Math.floor(viewport.width);
-    sourceCanvas.height = Math.floor(viewport.height);
-
-    const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('Could not get 2D rendering context.');
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
-
-    const renderTask = page.render({
-      canvasContext: ctx,
-      viewport,
-      canvas: null,
-    });
-
-    await renderTask.promise;
-    page.cleanup();
-
-    // 2. Apply filter configuration for this page
-    const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
-    const filteredCanvas = document.createElement('canvas');
-    applyFiltersToCanvas(
-      sourceCanvas,
-      filteredCanvas,
-      filterConfig.presetId,
-      filterConfig.adjustments
-    );
-
-    // Free sourceCanvas memory immediately
-    sourceCanvas.width = 0;
-    sourceCanvas.height = 0;
-
-    // 3. Add to jsPDF
-    if (!pdfDoc) {
-      // First page initializes jsPDF with proper page size and orientation
-      pdfDoc = new jsPDF({
-        orientation,
-        unit: 'pt',
-        format: [widthPt, heightPt],
-        compress: true, // Enable zlib deflate compression in PDF streams
-      });
-    } else {
-      pdfDoc.addPage([widthPt, heightPt], orientation);
-    }
-
-    // 4. Smart Lossless Compression Strategy:
-    // If Black & White / Monochrome: PNG has ZERO loss and compresses down to small KB!
-    // If Color / Artistic with smart compression: high-quality 0.94 JPEG keeps text crisp with small size.
-    // If lossless mode: 100% PNG across all pages.
-    const isBW =
-      filterConfig.presetId === 'blackAndWhite' ||
-      filterConfig.presetId === 'monochrome' ||
-      filterConfig.presetId === 'driveBW';
-
-    let imgData: string;
-    let imgFormat: 'PNG' | 'JPEG';
-
-    if (
-      compressionMode === 'original' ||
-      compressionMode === 'lossless' ||
-      (compressionMode === 'smart' && isBW)
-    ) {
-      // Lossless PNG encoding (0% quality drop, crystal-clear text edges)
-      imgData = filteredCanvas.toDataURL('image/png');
-      imgFormat = 'PNG';
-    } else if (compressionMode === 'compact') {
-      // Compact size
-      imgData = filteredCanvas.toDataURL('image/jpeg', 0.82);
-      imgFormat = 'JPEG';
-    } else {
-      // 'smart' mode for color: High-fidelity 0.94 JPEG with 'SLOW' stream deflate compression
-      // Visually indistinguishable from original, with ~70% size reduction
-      imgData = filteredCanvas.toDataURL('image/jpeg', 0.94);
-      imgFormat = 'JPEG';
-    }
-
-    // Use 'SLOW' compression in jsPDF for maximum Deflate compression ratio without loss
-    pdfDoc.addImage(imgData, imgFormat, 0, 0, widthPt, heightPt, undefined, 'SLOW');
-
-    // Free filteredCanvas
-    filteredCanvas.width = 0;
-    filteredCanvas.height = 0;
-  }
-
-  if (onProgress) {
-    onProgress({
+    onProgress?.({
       currentPage: totalPages,
       totalPages,
-      percentage: 99,
-      statusText: 'Optimizing and assembling final PDF document...',
+      percentage: 98,
+      statusText: 'Assembling PDF document...',
       isExporting: true,
       canCancel: false,
     });
-  }
+    await yieldToUi();
 
-  if (pdfDoc) {
-    // Generate safe filename
+    const outBytes = await outDoc.save({ useObjectStreams: false });
     const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    const exportName = `${cleanName}_filtered.pdf`;
-    pdfDoc.save(exportName);
-  }
+    triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
 
-  if (onProgress) {
-    onProgress({
+    onProgress?.({
       currentPage: totalPages,
       totalPages,
       percentage: 100,
@@ -372,7 +192,88 @@ export async function exportFilteredPDF({
       isExporting: false,
       canCancel: false,
     });
+    return;
   }
+
+  // Pipelined double-buffered export for smart, lossless, and compact modes
+  const outDoc = await PDFDocument.create();
+  const workCanvases = [document.createElement('canvas'), document.createElement('canvas')];
+  let pendingCommit: Promise<void> | null = null;
+
+  try {
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      if (shouldCancel?.()) {
+        throw new Error('Export was cancelled by user.');
+      }
+
+      onProgress?.({
+        currentPage: pageNum,
+        totalPages,
+        percentage: Math.max(2, Math.round(((pageNum - 1) / totalPages) * 94)),
+        statusText: `Processing page ${pageNum} of ${totalPages}...`,
+        isExporting: true,
+        canCancel: true,
+      });
+      await yieldToUi();
+
+      if (shouldCancel?.()) {
+        throw new Error('Export was cancelled by user.');
+      }
+
+      const canvas = workCanvases[(pageNum - 1) & 1];
+      const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
+
+      const { widthPt, heightPt, encodePromise } = await renderFilterAndEncodePage(
+        doc,
+        pageNum,
+        quality,
+        dimensions,
+        filterConfig,
+        compressionMode,
+        canvas
+      );
+
+      if (pendingCommit) {
+        await pendingCommit;
+      }
+
+      pendingCommit = encodePromise.then((encoded) =>
+        appendEncodedPageToPdf(outDoc, encoded, widthPt, heightPt)
+      );
+    }
+
+    if (pendingCommit) {
+      await pendingCommit;
+    }
+  } finally {
+    workCanvases[0].width = 0;
+    workCanvases[0].height = 0;
+    workCanvases[1].width = 0;
+    workCanvases[1].height = 0;
+  }
+
+  onProgress?.({
+    currentPage: totalPages,
+    totalPages,
+    percentage: 98,
+    statusText: 'Assembling final PDF document...',
+    isExporting: true,
+    canCancel: false,
+  });
+  await yieldToUi();
+
+  const outBytes = await outDoc.save({ useObjectStreams: false });
+  const cleanName = fileName.replace(/\.[^/.]+$/, '');
+  triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
+
+  onProgress?.({
+    currentPage: totalPages,
+    totalPages,
+    percentage: 100,
+    statusText: 'Download completed successfully!',
+    isExporting: false,
+    canCancel: false,
+  });
 }
 
 /**
@@ -386,36 +287,37 @@ export async function exportSinglePageImage(
   quality: ExportQuality = 'high',
   fileName: string = 'page'
 ): Promise<void> {
-  const scale = DPI_SCALES[quality] || DPI_SCALES.high;
   const page = await doc.getPage(pageNum);
+  const baseVp = page.getViewport({ scale: 1 });
+  const scale = resolveSafeExportScale(baseVp.width, baseVp.height, quality);
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
 
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('Could not get 2D rendering context.');
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Could not get 2D rendering context.');
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  await page.render({
-    canvasContext: ctx,
-    viewport,
-    canvas: null,
-  }).promise;
-  page.cleanup();
+    await page.render({
+      canvasContext: ctx,
+      viewport,
+      canvas: null,
+    }).promise;
+    page.cleanup();
 
-  const filteredCanvas = document.createElement('canvas');
-  applyFiltersToCanvas(canvas, filteredCanvas, filterConfig.presetId, filterConfig.adjustments);
+    applyFiltersInPlace(canvas, filterConfig.presetId, filterConfig.adjustments);
 
-  const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
-  const dataUrl = filteredCanvas.toDataURL(mimeType, 0.95);
-
-  const cleanName = fileName.replace(/\.[^/.]+$/, '');
-  const link = document.createElement('a');
-  link.download = `${cleanName}_p${pageNum}_filtered.${format}`;
-  link.href = dataUrl;
-  link.click();
+    const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+    const bytes = await canvasToImageBytes(canvas, mimeType, format === 'jpg' ? 0.95 : undefined);
+    const cleanName = fileName.replace(/\.[^/.]+$/, '');
+    triggerBlobDownload(new Uint8Array(bytes), `${cleanName}_p${pageNum}_filtered.${format}`, mimeType);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

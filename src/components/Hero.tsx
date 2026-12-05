@@ -80,9 +80,9 @@ export const Hero: React.FC<HeroProps> = ({
           <div className="p-3 rounded-xl bg-white border border-slate-200/80 shadow-xs">
             <div className="flex items-center space-x-2 text-slate-900 font-semibold text-sm mb-1">
               <Layers className="w-4 h-4 text-indigo-600" />
-              <span>30+ Color & Scan Presets</span>
+              <span>Pro Scan & Reading Presets</span>
             </div>
-            <p className="text-xs text-slate-500">Sepia, duotone, cinematic, vintage, artistic & more.</p>
+            <p className="text-xs text-slate-500">Auto Scan, B&W, Whiteboard, Night Invert & Warm Paper.</p>
           </div>
 
           <div className="p-3 rounded-xl bg-white border border-slate-200/80 shadow-xs">

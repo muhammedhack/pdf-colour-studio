@@ -1,11 +1,14 @@
 import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
-import { jsPDF } from 'jspdf';
 import * as pdfjs from 'pdfjs-dist';
 import type { PageDimensions, ExportQuality, CompressionMode } from '../../types/pdf';
 import type { PageFilterConfig } from '../../types/filters';
 import type { SplitProgress } from '../../types/split';
-import { applyFiltersToCanvas } from '../filters/canvasFilters';
+import {
+  renderFilterAndEncodePage,
+  appendEncodedPageToPdf,
+  yieldToUi,
+} from './fastPdfExportHelper';
 
 /**
  * Parses a page range string like "1-3, 5, 8-10" into a sorted array of page numbers [1, 2, 3, 5, 8, 9, 10]
@@ -186,7 +189,7 @@ export async function splitPDFNative(
 }
 
 /**
- * 2. Split PDF with Studio Color Filters applied using jsPDF
+ * 2. Split PDF with Studio Color Filters applied using pipelined fast export
  */
 export async function splitPDFFiltered(
   doc: pdfjs.PDFDocumentProxy,
@@ -201,99 +204,50 @@ export async function splitPDFFiltered(
 ): Promise<void> {
   const cleanBase = baseName.replace(/\.[^/.]+$/, '');
   const totalGroups = pageGroups.length;
-  const dpiScales: Record<ExportQuality, number> = {
-    standard: 150 / 72,
-    high: 220 / 72,
-    print: 300 / 72,
-  };
-  const scale = dpiScales[quality] || dpiScales.high;
 
-  // Helper to build a jsPDF document for a single page group
   const buildGroupPDF = async (pages: number[]): Promise<Uint8Array> => {
-    let pdfDoc: jsPDF | null = null;
+    const outDoc = await PDFDocument.create();
+    const workCanvases = [document.createElement('canvas'), document.createElement('canvas')];
+    let pendingCommit: Promise<void> | null = null;
 
-    for (const pageNum of pages) {
-      const page = await doc.getPage(pageNum);
-      const viewport = page.getViewport({ scale });
-      const originalDim = dimensions[pageNum - 1] || {
-        width: viewport.width / scale,
-        height: viewport.height / scale,
-        orientation: viewport.width > viewport.height ? 'landscape' : 'portrait',
-      };
+    try {
+      for (let idx = 0; idx < pages.length; idx++) {
+        const pageNum = pages[idx];
+        const canvas = workCanvases[idx & 1];
+        const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
 
-      const widthPt = originalDim.width;
-      const heightPt = originalDim.height;
-      const orientation = originalDim.orientation;
+        const { widthPt, heightPt, encodePromise } = await renderFilterAndEncodePage(
+          doc,
+          pageNum,
+          quality,
+          dimensions,
+          filterConfig,
+          compressionMode,
+          canvas
+        );
 
-      const sourceCanvas = document.createElement('canvas');
-      sourceCanvas.width = Math.floor(viewport.width);
-      sourceCanvas.height = Math.floor(viewport.height);
+        if (pendingCommit) {
+          await pendingCommit;
+        }
 
-      const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('Could not get 2D rendering context.');
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
-
-      await page.render({
-        canvasContext: ctx,
-        viewport,
-        canvas: null,
-      }).promise;
-      page.cleanup();
-
-      const filterConfig = pageConfigs.get(pageNum) || defaultConfig;
-      const filteredCanvas = document.createElement('canvas');
-      applyFiltersToCanvas(
-        sourceCanvas,
-        filteredCanvas,
-        filterConfig.presetId,
-        filterConfig.adjustments
-      );
-
-      sourceCanvas.width = 0;
-      sourceCanvas.height = 0;
-
-      if (!pdfDoc) {
-        pdfDoc = new jsPDF({
-          orientation,
-          unit: 'pt',
-          format: [widthPt, heightPt],
-          compress: true,
-        });
-      } else {
-        pdfDoc.addPage([widthPt, heightPt], orientation);
+        pendingCommit = encodePromise.then((encoded) =>
+          appendEncodedPageToPdf(outDoc, encoded, widthPt, heightPt)
+        );
+        await yieldToUi();
       }
 
-      const isBW =
-        filterConfig.presetId === 'blackAndWhite' ||
-        filterConfig.presetId === 'monochrome' ||
-        filterConfig.presetId === 'driveBW';
-      let imgData: string;
-      let imgFormat: 'PNG' | 'JPEG';
-
-      if (
-        compressionMode === 'original' ||
-        compressionMode === 'lossless' ||
-        (compressionMode === 'smart' && isBW)
-      ) {
-        imgData = filteredCanvas.toDataURL('image/png');
-        imgFormat = 'PNG';
-      } else if (compressionMode === 'compact') {
-        imgData = filteredCanvas.toDataURL('image/jpeg', 0.82);
-        imgFormat = 'JPEG';
-      } else {
-        imgData = filteredCanvas.toDataURL('image/jpeg', 0.94);
-        imgFormat = 'JPEG';
+      if (pendingCommit) {
+        await pendingCommit;
       }
-
-      pdfDoc.addImage(imgData, imgFormat, 0, 0, widthPt, heightPt, undefined, 'SLOW');
-      filteredCanvas.width = 0;
-      filteredCanvas.height = 0;
+    } finally {
+      workCanvases[0].width = 0;
+      workCanvases[0].height = 0;
+      workCanvases[1].width = 0;
+      workCanvases[1].height = 0;
     }
 
-    if (!pdfDoc) throw new Error('No pages were added to PDF.');
-    return new Uint8Array(pdfDoc.output('arraybuffer'));
+    const bytes = await outDoc.save({ useObjectStreams: false });
+    return new Uint8Array(bytes);
   };
 
   // Case A: Single Group -> Direct download

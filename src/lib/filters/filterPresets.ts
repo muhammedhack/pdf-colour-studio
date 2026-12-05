@@ -3,9 +3,7 @@ import type { FilterPresetDefinition, FilterCategory } from '../../types/filters
 export const FILTER_CATEGORIES: { id: FilterCategory; label: string }[] = [
   { id: 'scanner', label: 'Doc Scan' },
   { id: 'basic', label: 'Basic' },
-  { id: 'artistic', label: 'Artistic' },
-  { id: 'color', label: 'Color Tones' },
-  { id: 'special', label: 'Special & Duo' },
+  { id: 'reading', label: 'Reading' },
 ];
 
 export const FILTER_PRESETS: FilterPresetDefinition[] = [
@@ -60,7 +58,7 @@ export const FILTER_PRESETS: FilterPresetDefinition[] = [
     defaultAdjustments: { sharpness: 25 },
   },
 
-  // 2. Basic Filters
+  // 2. Basic Print & Clarity Filters
   {
     id: 'grayscale',
     name: 'Grayscale',
@@ -102,150 +100,27 @@ export const FILTER_PRESETS: FilterPresetDefinition[] = [
     defaultAdjustments: { brightness: 80, contrast: 115 },
   },
 
-  // 2. Artistic Filters
-  {
-    id: 'sepia',
-    name: 'Sepia',
-    category: 'artistic',
-    description: 'Warm archival sepia tint with antique warmth',
-    previewColors: ['#fef3c7', '#78350f'],
-  },
-  {
-    id: 'vintage',
-    name: 'Vintage',
-    category: 'artistic',
-    description: 'Nostalgic film look with aged paper tone',
-    previewColors: ['#fdf6e2', '#854d0e'],
-    defaultAdjustments: { temperature: 30, contrast: 90, saturation: 85 },
-  },
-  {
-    id: 'warm',
-    name: 'Warm',
-    category: 'artistic',
-    description: 'Golden hour warmth and gentle red-amber cast',
-    previewColors: ['#fff7ed', '#c2410c'],
-    defaultAdjustments: { temperature: 45, brightness: 105 },
-  },
-  {
-    id: 'cool',
-    name: 'Cool',
-    category: 'artistic',
-    description: 'Crisp modern ice-blue and cyan temperature',
-    previewColors: ['#f0f9ff', '#0284c7'],
-    defaultAdjustments: { temperature: -40, brightness: 102 },
-  },
-  {
-    id: 'faded',
-    name: 'Faded',
-    category: 'artistic',
-    description: 'Low-contrast matte paper with lifted shadows',
-    previewColors: ['#e2e8f0', '#64748b'],
-    defaultAdjustments: { contrast: 75, brightness: 110, saturation: 80 },
-  },
-  {
-    id: 'retro',
-    name: 'Retro',
-    category: 'artistic',
-    description: '70s-inspired warm analog print aesthetic',
-    previewColors: ['#fef08a', '#b45309'],
-    defaultAdjustments: { temperature: 35, saturation: 115, contrast: 110 },
-  },
-
-  // 3. Color Filters
-  {
-    id: 'redTone',
-    name: 'Red Tone',
-    category: 'color',
-    description: 'Crimson ruby red monochromatic gradient',
-    previewColors: ['#fee2e2', '#dc2626'],
-  },
-  {
-    id: 'blueTone',
-    name: 'Blue Tone',
-    category: 'color',
-    description: 'Deep navy and sapphire blueprint wash',
-    previewColors: ['#e0f2fe', '#2563eb'],
-  },
-  {
-    id: 'greenTone',
-    name: 'Green Tone',
-    category: 'color',
-    description: 'Sage and emerald green terminal tone',
-    previewColors: ['#dcfce7', '#16a34a'],
-  },
-  {
-    id: 'purpleTone',
-    name: 'Purple Tone',
-    category: 'color',
-    description: 'Royal amethyst and lavender wash',
-    previewColors: ['#f3e8ff', '#9333ea'],
-  },
-  {
-    id: 'orangeTone',
-    name: 'Orange Tone',
-    category: 'color',
-    description: 'Vibrant tangerine and amber warm wash',
-    previewColors: ['#ffedd5', '#ea580c'],
-  },
-  {
-    id: 'pinkTone',
-    name: 'Pink Tone',
-    category: 'color',
-    description: 'Soft rose quartz and magenta wash',
-    previewColors: ['#fce7f3', '#db2777'],
-  },
-  {
-    id: 'yellowTone',
-    name: 'Yellow Tone',
-    category: 'color',
-    description: 'Highlighter yellow and solar gold tint',
-    previewColors: ['#fef9c3', '#ca8a04'],
-  },
-
-  // 4. Special Filters
-  {
-    id: 'invertColors',
-    name: 'Invert Colors',
-    category: 'special',
-    description: 'Complete RGB color negative inversion',
-    previewColors: ['#0f172a', '#ffffff'],
-  },
-  {
-    id: 'negative',
-    name: 'Negative',
-    category: 'special',
-    description: 'Dark-room negative film with high gamma',
-    previewColors: ['#1e293b', '#38bdf8'],
-    defaultAdjustments: { contrast: 120 },
-  },
-  {
-    id: 'monochrome',
-    name: 'Monochrome',
-    category: 'special',
-    description: 'Stark stark dark ink on paper aesthetic',
-    previewColors: ['#ffffff', '#18181b'],
-    defaultAdjustments: { saturation: 0, contrast: 180 },
-  },
-  {
-    id: 'duotone',
-    name: 'Duotone',
-    category: 'special',
-    description: 'Stylized two-tone deep midnight navy to warm coral',
-    previewColors: ['#0f172a', '#f97316'],
-  },
-  {
-    id: 'cinematic',
-    name: 'Cinematic',
-    category: 'special',
-    description: 'Blockbuster Teal & Orange split-toning curve',
-    previewColors: ['#0d9488', '#ea580c'],
-  },
+  // 3. Reading & Accessibility Filters
   {
     id: 'softContrast',
     name: 'Soft Contrast',
-    category: 'special',
+    category: 'reading',
     description: 'Gentle low-glare reading profile for text clarity',
     previewColors: ['#f8fafc', '#334155'],
     defaultAdjustments: { contrast: 88, brightness: 104, saturation: 90 },
+  },
+  {
+    id: 'sepia',
+    name: 'Warm Paper',
+    category: 'reading',
+    description: 'Warm archival paper tint to reduce eye strain',
+    previewColors: ['#fef3c7', '#78350f'],
+  },
+  {
+    id: 'invertColors',
+    name: 'Night Invert',
+    category: 'reading',
+    description: 'Dark-mode color inversion for low-light reading',
+    previewColors: ['#0f172a', '#ffffff'],
   },
 ];
