@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { usePDFDocument } from './hooks/usePDFDocument';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
@@ -17,12 +17,26 @@ export function App() {
   const {
     loadedPDF,
     isLoading,
+    loadingStatus,
     error,
     renderer,
     loadFile,
+    loadFromUrl,
     loadSample,
     resetDocument,
   } = usePDFDocument();
+
+  const autoLoadedRef = useRef(false);
+
+  useEffect(() => {
+    if (autoLoadedRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const linkParam = params.get('url') || params.get('drive');
+    if (linkParam && linkParam.trim()) {
+      autoLoadedRef.current = true;
+      void loadFromUrl(linkParam.trim());
+    }
+  }, [loadFromUrl]);
 
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -70,8 +84,10 @@ export function App() {
 
           <UploadArea
             onFileSelect={loadFile}
+            onUrlSelect={loadFromUrl}
             onSampleSelect={loadSample}
             isLoading={isLoading}
+            loadingStatus={loadingStatus}
             error={error}
           />
 

@@ -120,7 +120,10 @@ export async function exportFilteredPDF({
     // If Black & White / Monochrome: PNG has ZERO loss and compresses down to small KB!
     // If Color / Artistic with smart compression: high-quality 0.94 JPEG keeps text crisp with small size.
     // If lossless mode: 100% PNG across all pages.
-    const isBW = filterConfig.presetId === 'blackAndWhite' || filterConfig.presetId === 'monochrome';
+    const isBW =
+      filterConfig.presetId === 'blackAndWhite' ||
+      filterConfig.presetId === 'monochrome' ||
+      filterConfig.presetId === 'driveBW';
 
     let imgData: string;
     let imgFormat: 'PNG' | 'JPEG';

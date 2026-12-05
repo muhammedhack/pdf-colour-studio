@@ -15,7 +15,7 @@ export const AdjustmentSliders: React.FC<AdjustmentSlidersProps> = ({
   onChange,
   onReset,
 }) => {
-  const isBlackAndWhite = activePresetId === 'blackAndWhite';
+  const isBlackAndWhite = activePresetId === 'blackAndWhite' || activePresetId === 'driveBW';
 
   return (
     <div className="space-y-4">

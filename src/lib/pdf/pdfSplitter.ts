@@ -265,7 +265,10 @@ export async function splitPDFFiltered(
         pdfDoc.addPage([widthPt, heightPt], orientation);
       }
 
-      const isBW = filterConfig.presetId === 'blackAndWhite' || filterConfig.presetId === 'monochrome';
+      const isBW =
+        filterConfig.presetId === 'blackAndWhite' ||
+        filterConfig.presetId === 'monochrome' ||
+        filterConfig.presetId === 'driveBW';
       let imgData: string;
       let imgFormat: 'PNG' | 'JPEG';
 

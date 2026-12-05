@@ -40,6 +40,12 @@ export const FilterCard: React.FC<FilterCardProps> = ({
           <div className="h-1 bg-white/70 rounded-full w-1/2"></div>
         </div>
 
+        {preset.category === 'scanner' && !isSelected && (
+          <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-indigo-600/90 text-white text-[9px] font-bold tracking-wide uppercase shadow-xs">
+            Scan
+          </div>
+        )}
+
         {isSelected && (
           <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-xs">
             <Check className="w-2.5 h-2.5 stroke-[3]" />

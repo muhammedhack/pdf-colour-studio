@@ -1,4 +1,9 @@
 import type { FilterPresetId, ColorAdjustments } from '../../types/filters';
+import {
+  isDocumentScanPreset,
+  buildAdaptiveBackgroundMap,
+  processDocumentScanPixel,
+} from './documentScanner';
 
 /**
  * Fast clamp utility
@@ -94,7 +99,11 @@ export function processImageData(
   adjustments: ColorAdjustments
 ): void {
   const data = imageData.data;
-  const len = data.length;
+  const width = imageData.width;
+  const height = imageData.height;
+
+  const isScanPreset = isDocumentScanPreset(presetId);
+  const bgMap = isScanPreset ? buildAdaptiveBackgroundMap(data, width, height) : null;
 
   const {
     brightness = 100,
@@ -163,17 +172,61 @@ export function processImageData(
     }
   }
 
-  for (let i = 0; i < len; i += 4) {
-    let r = data[i];
-    let g = data[i + 1];
-    let b = data[i + 2];
-    const a = data[i + 3];
+  let i = 0;
+  const scaleY = bgMap && height > 1 ? (bgMap.gridH - 1) / (height - 1) : 0;
 
-    // Skip transparent pixels
-    if (a === 0) continue;
+  for (let y = 0; y < height; y++) {
+    let bgRow0 = 0;
+    let bgRow1 = 0;
+    let fy = 0;
+    let fyInv = 1;
 
-    // 1. Base Preset Transform
-    switch (presetId) {
+    if (bgMap) {
+      const gy = y * scaleY;
+      const gy0 = Math.floor(gy);
+      const gy1 = Math.min(bgMap.gridH - 1, gy0 + 1);
+      fy = gy - gy0;
+      fyInv = 1 - fy;
+      bgRow0 = gy0 * bgMap.gridW;
+      bgRow1 = gy1 * bgMap.gridW;
+    }
+
+    for (let x = 0; x < width; x++, i += 4) {
+      let r = data[i];
+      let g = data[i + 1];
+      let b = data[i + 2];
+      const a = data[i + 3];
+
+      // Skip transparent pixels
+      if (a === 0) continue;
+
+      // 1. Base Preset Transform
+      if (bgMap) {
+        const x0 = bgMap.xIdx0[x];
+        const x1 = bgMap.xIdx1[x];
+        const fx = bgMap.xFrac[x];
+        const fxInv = 1 - fx;
+
+        const w00 = fxInv * fyInv;
+        const w10 = fx * fyInv;
+        const w01 = fxInv * fy;
+        const w11 = fx * fy;
+
+        const idx00 = bgRow0 + x0;
+        const idx10 = bgRow0 + x1;
+        const idx01 = bgRow1 + x0;
+        const idx11 = bgRow1 + x1;
+
+        const bgR = bgMap.r[idx00] * w00 + bgMap.r[idx10] * w10 + bgMap.r[idx01] * w01 + bgMap.r[idx11] * w11;
+        const bgG = bgMap.g[idx00] * w00 + bgMap.g[idx10] * w10 + bgMap.g[idx01] * w01 + bgMap.g[idx11] * w11;
+        const bgB = bgMap.b[idx00] * w00 + bgMap.b[idx10] * w10 + bgMap.b[idx01] * w01 + bgMap.b[idx11] * w11;
+
+        const scanned = processDocumentScanPixel(r, g, b, bgR, bgG, bgB, presetId, bwThreshold);
+        r = scanned[0];
+        g = scanned[1];
+        b = scanned[2];
+      } else {
+        switch (presetId) {
       case 'original':
         // no modification
         break;
@@ -340,7 +393,8 @@ export function processImageData(
         b = mapped[2];
         break;
       }
-    }
+        }
+      }
 
     // 2. Adjustments: Exposure
     if (exposure !== 0) {
@@ -386,9 +440,10 @@ export function processImageData(
       b = hb;
     }
 
-    data[i] = clamp(r);
-    data[i + 1] = clamp(g);
-    data[i + 2] = clamp(b);
+      data[i] = clamp(r);
+      data[i + 1] = clamp(g);
+      data[i + 2] = clamp(b);
+    }
   }
 
   // 8. Genuine Sharpness (Convolution Unsharp Mask)

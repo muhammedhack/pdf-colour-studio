@@ -1,6 +1,7 @@
 import type { FilterPresetDefinition, FilterCategory } from '../../types/filters';
 
 export const FILTER_CATEGORIES: { id: FilterCategory; label: string }[] = [
+  { id: 'scanner', label: 'Doc Scan' },
   { id: 'basic', label: 'Basic' },
   { id: 'artistic', label: 'Artistic' },
   { id: 'color', label: 'Color Tones' },
@@ -8,7 +9,7 @@ export const FILTER_CATEGORIES: { id: FilterCategory; label: string }[] = [
 ];
 
 export const FILTER_PRESETS: FilterPresetDefinition[] = [
-  // 1. Basic Filters
+  // 0. Original
   {
     id: 'original',
     name: 'Original',
@@ -16,6 +17,50 @@ export const FILTER_PRESETS: FilterPresetDefinition[] = [
     description: 'Natural document colors without changes',
     previewColors: ['#ffffff', '#0f172a'],
   },
+
+  // 1. Google Drive Style Document Scan Filters
+  {
+    id: 'driveAuto',
+    name: 'Auto Scan (Drive)',
+    category: 'scanner',
+    description: 'Adaptive shadow removal, pure white paper & vivid ink',
+    previewColors: ['#ffffff', '#2563eb'],
+    defaultAdjustments: { sharpness: 22 },
+  },
+  {
+    id: 'driveColor',
+    name: 'Color Scan',
+    category: 'scanner',
+    description: 'Clean bright background with natural true-color balance',
+    previewColors: ['#f8fafc', '#0ea5e9'],
+    defaultAdjustments: { sharpness: 15 },
+  },
+  {
+    id: 'driveBW',
+    name: 'Scan B&W',
+    category: 'scanner',
+    description: 'Shadow-free adaptive black & white with crisp text',
+    previewColors: ['#ffffff', '#020617'],
+    defaultAdjustments: { bwThreshold: 178, sharpness: 20 },
+  },
+  {
+    id: 'driveGray',
+    name: 'Scan Grayscale',
+    category: 'scanner',
+    description: 'Evenly lit clean paper grayscale preserving shading',
+    previewColors: ['#f8fafc', '#475569'],
+    defaultAdjustments: { sharpness: 15 },
+  },
+  {
+    id: 'driveWhiteboard',
+    name: 'Whiteboard & Notes',
+    category: 'scanner',
+    description: 'Clears glare, smudges & faint grid lines for sharp ink',
+    previewColors: ['#ffffff', '#059669'],
+    defaultAdjustments: { sharpness: 25 },
+  },
+
+  // 2. Basic Filters
   {
     id: 'grayscale',
     name: 'Grayscale',

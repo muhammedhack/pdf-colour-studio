@@ -1,21 +1,26 @@
 import React, { useState, useRef } from 'react';
-import { Upload, AlertCircle, Loader2, Sparkles } from 'lucide-react';
+import { Upload, AlertCircle, Loader2, Sparkles, Link2, ArrowRight, CloudDownload } from 'lucide-react';
 
 interface UploadAreaProps {
   onFileSelect: (file: File) => void;
+  onUrlSelect: (url: string) => void;
   onSampleSelect: () => void;
   isLoading: boolean;
+  loadingStatus?: string | null;
   error: string | null;
 }
 
 export const UploadArea: React.FC<UploadAreaProps> = ({
   onFileSelect,
+  onUrlSelect,
   onSampleSelect,
   isLoading,
+  loadingStatus,
   error,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [driveUrl, setDriveUrl] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -69,10 +74,21 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
     }
   };
 
+  const handleUrlSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    const trimmed = driveUrl.trim();
+    if (!trimmed) {
+      setValidationError('Please paste a Google Drive PDF link or direct PDF URL.');
+      return;
+    }
+    onUrlSelect(trimmed);
+  };
+
   const activeError = validationError || error;
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 py-8">
+    <div className="w-full max-w-3xl mx-auto px-4 py-8 space-y-5">
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -108,7 +124,7 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
         </h3>
         <p className="text-sm text-slate-500 max-w-md mx-auto mb-6">
           {isLoading
-            ? 'Parsing document structure and generating instant page previews...'
+            ? loadingStatus || 'Parsing document structure and generating instant page previews...'
             : 'Select any PDF document from your device. All rendering and color transformations happen locally in your browser.'}
         </p>
 
@@ -141,9 +157,67 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
         )}
       </div>
 
+      {/* Google Drive / Remote PDF URL Loader Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <div className="flex items-center space-x-2">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100">
+              <CloudDownload className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-800">
+                Open from Google Drive or PDF Link
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Paste a Google Drive share link (file/view, open?id=), Google Docs link, or direct PDF URL
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+            Anyone with the link
+          </span>
+        </div>
+
+        <form onSubmit={handleUrlSubmit} className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              inputMode="url"
+              value={driveUrl}
+              onChange={(e) => {
+                setDriveUrl(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+              disabled={isLoading}
+              className="w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 disabled:opacity-60 transition-all"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading || !driveUrl.trim()}
+            className="inline-flex items-center justify-center space-x-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 disabled:opacity-50 text-white font-semibold text-sm shadow-xs transition-all cursor-pointer whitespace-nowrap"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Loading...</span>
+              </>
+            ) : (
+              <>
+                <span>Load PDF</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+
       {/* Error state alert */}
       {activeError && (
-        <div className="mt-4 p-4 rounded-2xl bg-rose-50 border border-rose-200/80 flex items-start space-x-3 text-rose-700 animate-in fade-in slide-in-from-top-2">
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200/80 flex items-start space-x-3 text-rose-700 animate-in fade-in slide-in-from-top-2">
           <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-600" />
           <div className="text-sm">
             <p className="font-semibold">Unable to open PDF</p>

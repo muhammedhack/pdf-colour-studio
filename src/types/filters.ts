@@ -1,6 +1,12 @@
-export type FilterCategory = 'basic' | 'artistic' | 'color' | 'special';
+export type FilterCategory = 'scanner' | 'basic' | 'artistic' | 'color' | 'special';
 
 export type FilterPresetId =
+  // Google Drive Style Document Scan Filters
+  | 'driveAuto'
+  | 'driveColor'
+  | 'driveBW'
+  | 'driveGray'
+  | 'driveWhiteboard'
   // Basic Filters
   | 'original'
   | 'grayscale'
