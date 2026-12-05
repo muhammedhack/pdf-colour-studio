@@ -58,7 +58,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     applyCurrentToAll,
   } = usePDFFilters();
 
-  const { progress, exportError, triggerExport, triggerOriginalDownload, exportSingleImage, cancelExport } = usePDFExport();
+  const { progress, exportError, triggerExport, exportSingleImage, cancelExport } = usePDFExport();
 
   const {
     results: ocrResults,
@@ -108,10 +108,6 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
       compressionMode,
       loadedPDF.arrayBuffer
     );
-  };
-
-  const handleDownloadOriginal = () => {
-    triggerOriginalDownload(loadedPDF.arrayBuffer, info.name);
   };
 
   const handleExportImage = (format: 'png' | 'jpg', quality: ExportQuality) => {
@@ -338,7 +334,6 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 targetMode={targetMode}
                 onTargetModeChange={setTargetMode}
                 onExportPDF={handleExportPDF}
-                onDownloadOriginal={handleDownloadOriginal}
                 onExportImage={handleExportImage}
                 onOpenSplit={() => setIsSplitModalOpen(true)}
                 isExporting={progress.isExporting}
@@ -568,7 +563,6 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                   targetMode={targetMode}
                   onTargetModeChange={setTargetMode}
                   onExportPDF={handleExportPDF}
-                  onDownloadOriginal={handleDownloadOriginal}
                   onExportImage={handleExportImage}
                   onOpenSplit={() => setIsSplitModalOpen(true)}
                   isExporting={progress.isExporting}

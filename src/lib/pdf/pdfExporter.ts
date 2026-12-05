@@ -59,15 +59,6 @@ function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   });
 }
 
-/**
- * Downloads the exact original PDF bytes as-is without any compression or modification
- */
-export function downloadOriginalPDF(arrayBuffer: ArrayBuffer, fileName: string): void {
-  const cleanName = fileName.replace(/\.[^/.]+$/, '');
-  const exportName = `${cleanName}.pdf`;
-  triggerBlobDownload(new Uint8Array(arrayBuffer), exportName, 'application/pdf');
-}
-
 const DPI_SCALES: Record<ExportQuality, number> = {
   standard: 150 / 72, // ~2.08x
   high: 220 / 72,     // ~3.05x (ultra crisp)
@@ -103,19 +94,20 @@ export async function exportFilteredPDF({
       }
     }
 
-    // If no filters/adjustments applied anywhere, download exact original file instantly
+    // If no filters/adjustments applied anywhere, export current PDF bytes directly
     if (!anyModified) {
       if (onProgress) {
         onProgress({
           currentPage: totalPages,
           totalPages,
           percentage: 90,
-          statusText: 'Downloading original PDF as-is...',
+          statusText: 'Preparing PDF document...',
           isExporting: true,
           canCancel: false,
         });
       }
-      downloadOriginalPDF(arrayBuffer, fileName);
+      const cleanName = fileName.replace(/\.[^/.]+$/, '');
+      triggerBlobDownload(new Uint8Array(arrayBuffer), `${cleanName}_filtered.pdf`, 'application/pdf');
       if (onProgress) {
         onProgress({
           currentPage: totalPages,
@@ -222,7 +214,7 @@ export async function exportFilteredPDF({
 
     const outBytes = await outDoc.save({ useObjectStreams: false });
     const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_asis.pdf`, 'application/pdf');
+    triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
 
     if (onProgress) {
       onProgress({

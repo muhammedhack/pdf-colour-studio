@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import type { ExportProgress, ExportQuality, PageDimensions, CompressionMode } from '../types/pdf';
 import type { PageFilterConfig } from '../types/filters';
-import { exportFilteredPDF, exportSinglePageImage, downloadOriginalPDF } from '../lib/pdf/pdfExporter';
+import { exportFilteredPDF, exportSinglePageImage } from '../lib/pdf/pdfExporter';
 import * as pdfjs from 'pdfjs-dist';
 
 export function usePDFExport() {
@@ -114,28 +114,6 @@ export function usePDFExport() {
     []
   );
 
-  const triggerOriginalDownload = useCallback(
-    (arrayBuffer: ArrayBuffer, fileName: string) => {
-      try {
-        setError(null);
-        downloadOriginalPDF(arrayBuffer, fileName);
-        try {
-          confetti({
-            particleCount: 50,
-            spread: 60,
-            origin: { y: 0.65 },
-          });
-        } catch {
-          // non-critical
-        }
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Original download failed.';
-        setError(message);
-      }
-    },
-    []
-  );
-
   const cancelExport = useCallback(() => {
     cancelRequestedRef.current = true;
     setProgress((prev) => ({
@@ -149,7 +127,6 @@ export function usePDFExport() {
     progress,
     exportError: error,
     triggerExport,
-    triggerOriginalDownload,
     exportSingleImage,
     cancelExport,
   };
