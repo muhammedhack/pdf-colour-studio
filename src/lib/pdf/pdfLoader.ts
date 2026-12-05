@@ -49,7 +49,7 @@ export async function loadPDFDocument(file: File | ArrayBuffer, fileName: string
   }
 
   const loadingTask = pdfjs.getDocument({
-    data: new Uint8Array(arrayBuffer),
+    data: new Uint8Array(arrayBuffer.slice(0)),
     cMapUrl: getAssetUrl('cmaps/'),
     cMapPacked: true,
     standardFontDataUrl: getAssetUrl('standard_fonts/'),

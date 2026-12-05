@@ -15,7 +15,7 @@ export interface PageDimensions {
 
 export type ExportQuality = 'standard' | 'high' | 'print';
 
-export type CompressionMode = 'smart' | 'lossless' | 'compact';
+export type CompressionMode = 'original' | 'smart' | 'lossless' | 'compact';
 
 export interface ExportQualityConfig {
   label: string;

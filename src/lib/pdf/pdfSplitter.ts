@@ -272,7 +272,11 @@ export async function splitPDFFiltered(
       let imgData: string;
       let imgFormat: 'PNG' | 'JPEG';
 
-      if (compressionMode === 'lossless' || (compressionMode === 'smart' && isBW)) {
+      if (
+        compressionMode === 'original' ||
+        compressionMode === 'lossless' ||
+        (compressionMode === 'smart' && isBW)
+      ) {
         imgData = filteredCanvas.toDataURL('image/png');
         imgFormat = 'PNG';
       } else if (compressionMode === 'compact') {

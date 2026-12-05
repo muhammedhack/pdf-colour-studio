@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { ExportQuality, CompressionMode } from '../types/pdf';
 import type { FilterTargetMode } from '../hooks/usePDFFilters';
-import { FileDown, Image, ShieldCheck, Scissors } from 'lucide-react';
+import { FileDown, Image, ShieldCheck, Scissors, FileCheck2 } from 'lucide-react';
 
 interface ExportPanelProps {
   currentPage: number;
@@ -9,6 +9,7 @@ interface ExportPanelProps {
   targetMode: FilterTargetMode;
   onTargetModeChange: (mode: FilterTargetMode) => void;
   onExportPDF: (quality: ExportQuality, compressionMode: CompressionMode) => void;
+  onDownloadOriginal?: () => void;
   onExportImage: (format: 'png' | 'jpg', quality: ExportQuality) => void;
   onOpenSplit?: () => void;
   isExporting: boolean;
@@ -20,6 +21,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   targetMode,
   onTargetModeChange,
   onExportPDF,
+  onDownloadOriginal,
   onExportImage,
   onOpenSplit,
   isExporting,
@@ -161,6 +163,36 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
               </div>
             </div>
           </label>
+          {/* Option 4: Original / As-Is (No Compression) */}
+          <label
+            onClick={() => setCompressionMode('original')}
+            className={`flex items-start justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+              compressionMode === 'original'
+                ? 'border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-500/20'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-start space-x-2.5">
+              <input
+                type="radio"
+                name="compressionMode"
+                checked={compressionMode === 'original'}
+                onChange={() => setCompressionMode('original')}
+                className="accent-indigo-600 w-3.5 h-3.5 mt-0.5"
+              />
+              <div>
+                <div className="flex items-center space-x-1.5">
+                  <p className="font-bold text-slate-900">📄 Original / As-Is (No Compression)</p>
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                    Vector Kept
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-tight">
+                  Saves without compressing. Unfiltered pages keep original vectors; filtered pages stay uncompressed.
+                </p>
+              </div>
+            </div>
+          </label>
         </div>
       </div>
 
@@ -243,8 +275,25 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           className="w-full inline-flex items-center justify-center py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.98] transition-all shadow-md shadow-slate-900/10 cursor-pointer disabled:opacity-50"
         >
           <FileDown className="w-4 h-4 mr-2 text-indigo-300" />
-          Download Compressed PDF ({totalPages} {totalPages === 1 ? 'Page' : 'Pages'})
+          {compressionMode === 'original'
+            ? `Download As-Is PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
+            : compressionMode === 'lossless'
+            ? `Download 100% Lossless PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
+            : `Download Compressed PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`}
         </button>
+
+        {onDownloadOriginal && (
+          <button
+            type="button"
+            onClick={onDownloadOriginal}
+            disabled={isExporting}
+            className="w-full inline-flex items-center justify-center py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300/90 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 shadow-2xs"
+            title="Download the original PDF directly without any filters or compression"
+          >
+            <FileCheck2 className="w-4 h-4 mr-1.5 text-emerald-600" />
+            Download Original PDF As-Is (Unmodified)
+          </button>
+        )}
 
         {/* Single Page Image Export */}
         <div className="pt-2 border-t border-slate-200/70">
