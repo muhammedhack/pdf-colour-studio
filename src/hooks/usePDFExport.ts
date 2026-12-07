@@ -148,14 +148,33 @@ export function usePDFExport() {
       });
 
       try {
-        // First build current document bytes preserving any filters & page edits (original vectors if unedited)
+        let anyModified = false;
+        for (let p = 1; p <= doc.numPages; p++) {
+          const cfg = pageConfigs.get(p) || defaultConfig;
+          const a = cfg.adjustments;
+          if (
+            cfg.presetId !== 'original' ||
+            a.brightness !== 100 ||
+            a.contrast !== 100 ||
+            a.saturation !== 100 ||
+            a.exposure !== 0 ||
+            a.temperature !== 0 ||
+            a.hue !== 0 ||
+            a.sharpness !== 0
+          ) {
+            anyModified = true;
+            break;
+          }
+        }
+
+        // Preserve exact original bytes if unedited; otherwise build crisp smart-encoded PDF for fast iLovePDF upload
         const baseBytes = await exportFilteredPDF({
           doc,
           dimensions,
           pageConfigs,
           defaultConfig,
           quality,
-          compressionMode: 'original',
+          compressionMode: anyModified ? 'smart' : 'original',
           arrayBuffer,
           fileName,
           skipDownload: true,

@@ -107,8 +107,32 @@ export async function handleILovePdfCompressRequest(
     const headerKey = Array.isArray(headerKeyRaw) ? headerKeyRaw[0] : headerKeyRaw;
     const resolvedKey = (headerKey || serverSecretKey || serverPublicKey).trim();
 
-    // Status probe endpoint
+    // Status & Token broker endpoint (keeps Secret Key off client & avoids Vercel 4.5 MB payload limit)
     if (req.method === 'GET' || requestUrl.searchParams.get('status') === '1') {
+      const action = requestUrl.searchParams.get('action');
+
+      if (action === 'token') {
+        if (serverPublicKey) {
+          const authRes = await fetchWithTimeout('https://api.ilovepdf.com/v1/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ public_key: serverPublicKey.trim() }),
+          });
+          if (authRes.ok) {
+            const authJson = (await authRes.json()) as { token?: string };
+            if (authJson.token) {
+              sendJson(res, 200, { token: authJson.token });
+              return;
+            }
+          }
+        }
+        sendJson(res, 200, {
+          useProxy: Boolean(serverSecretKey),
+          configured: Boolean(serverSecretKey || serverPublicKey),
+        });
+        return;
+      }
+
       sendJson(res, 200, {
         configured: Boolean(serverSecretKey || serverPublicKey),
       });
