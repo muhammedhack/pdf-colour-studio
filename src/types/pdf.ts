@@ -15,7 +15,9 @@ export interface PageDimensions {
 
 export type ExportQuality = 'standard' | 'high' | 'print';
 
-export type CompressionMode = 'original' | 'smart' | 'lossless' | 'compact';
+export type CompressionMode = 'original' | 'smart' | 'lossless' | 'compact' | 'extreme';
+
+export type ILovePdfCompressionLevel = 'low' | 'recommended' | 'extreme';
 
 export interface ExportQualityConfig {
   label: string;

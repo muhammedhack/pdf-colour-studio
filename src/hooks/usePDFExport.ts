@@ -1,9 +1,26 @@
 import { useState, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import type { ExportProgress, ExportQuality, PageDimensions, CompressionMode } from '../types/pdf';
+import type {
+  ExportProgress,
+  ExportQuality,
+  PageDimensions,
+  CompressionMode,
+  ILovePdfCompressionLevel,
+} from '../types/pdf';
 import type { PageFilterConfig } from '../types/filters';
-import { exportFilteredPDF, exportSinglePageImage } from '../lib/pdf/pdfExporter';
+import {
+  exportFilteredPDF,
+  exportSinglePageImage,
+  triggerBlobDownload,
+} from '../lib/pdf/pdfExporter';
+import { compressPdfViaILovePdf } from '../lib/pdf/iLovePdfClient';
 import * as pdfjs from 'pdfjs-dist';
+
+export interface CompressionStats {
+  originalBytes: number;
+  compressedBytes: number;
+  engineLabel: string;
+}
 
 export function usePDFExport() {
   const [progress, setProgress] = useState<ExportProgress>({
@@ -15,6 +32,7 @@ export function usePDFExport() {
     canCancel: true,
   });
   const [error, setError] = useState<string | null>(null);
+  const [compressionStats, setCompressionStats] = useState<CompressionStats | null>(null);
   const cancelRequestedRef = useRef<boolean>(false);
 
   const triggerExport = useCallback(
@@ -30,17 +48,18 @@ export function usePDFExport() {
     ) => {
       cancelRequestedRef.current = false;
       setError(null);
+      setCompressionStats(null);
       setProgress({
         currentPage: 0,
         totalPages: doc.numPages,
-        percentage: 0,
+        percentage: 2,
         statusText: 'Preparing document export...',
         isExporting: true,
         canCancel: true,
       });
 
       try {
-        await exportFilteredPDF({
+        const outBytes = await exportFilteredPDF({
           doc,
           dimensions,
           pageConfigs,
@@ -53,7 +72,23 @@ export function usePDFExport() {
           shouldCancel: () => cancelRequestedRef.current,
         });
 
-        // Trigger celebratory confetti
+        if (arrayBuffer && arrayBuffer.byteLength > 0) {
+          setCompressionStats({
+            originalBytes: arrayBuffer.byteLength,
+            compressedBytes: outBytes.byteLength,
+            engineLabel:
+              compressionMode === 'extreme'
+                ? 'Built-in Extreme'
+                : compressionMode === 'compact'
+                ? 'Built-in Compact'
+                : compressionMode === 'lossless'
+                ? '100% Lossless'
+                : compressionMode === 'original'
+                ? 'No Compression'
+                : 'Smart Compression',
+          });
+        }
+
         try {
           confetti({
             particleCount: 75,
@@ -82,7 +117,133 @@ export function usePDFExport() {
       } finally {
         setTimeout(() => {
           setProgress((prev) => ({ ...prev, isExporting: false }));
-        }, 1500);
+        }, 1200);
+      }
+    },
+    []
+  );
+
+  const triggerILovePdfCompress = useCallback(
+    async (
+      doc: pdfjs.PDFDocumentProxy,
+      dimensions: PageDimensions[],
+      pageConfigs: Map<number, PageFilterConfig>,
+      defaultConfig: PageFilterConfig,
+      quality: ExportQuality,
+      fileName: string,
+      level: ILovePdfCompressionLevel,
+      apiKey?: string,
+      arrayBuffer?: ArrayBuffer
+    ) => {
+      cancelRequestedRef.current = false;
+      setError(null);
+      setCompressionStats(null);
+      setProgress({
+        currentPage: 0,
+        totalPages: doc.numPages,
+        percentage: 5,
+        statusText: 'Preparing PDF for iLovePDF compression...',
+        isExporting: true,
+        canCancel: true,
+      });
+
+      try {
+        // First build current document bytes preserving any filters & page edits (original vectors if unedited)
+        const baseBytes = await exportFilteredPDF({
+          doc,
+          dimensions,
+          pageConfigs,
+          defaultConfig,
+          quality,
+          compressionMode: 'original',
+          arrayBuffer,
+          fileName,
+          skipDownload: true,
+          onProgress: (p) =>
+            setProgress({
+              ...p,
+              percentage: Math.max(5, Math.round(p.percentage * 0.45)),
+              statusText: `Preparing document (${p.statusText})`,
+            }),
+          shouldCancel: () => cancelRequestedRef.current,
+        });
+
+        if (cancelRequestedRef.current) {
+          throw new Error('Export was cancelled by user.');
+        }
+
+        setProgress({
+          currentPage: doc.numPages,
+          totalPages: doc.numPages,
+          percentage: 55,
+          statusText: `Compressing via iLovePDF (${level})...`,
+          isExporting: true,
+          canCancel: false,
+        });
+
+        const result = await compressPdfViaILovePdf(baseBytes, {
+          level,
+          fileName,
+          apiKey,
+          onStatus: (msg) =>
+            setProgress((prev) => ({
+              ...prev,
+              percentage: Math.min(92, prev.percentage + 8),
+              statusText: msg,
+            })),
+        });
+
+        const cleanName = fileName.replace(/\.[^/.]+$/, '');
+        triggerBlobDownload(
+          new Uint8Array(result.bytes),
+          `${cleanName}_ilovepdf_${level}.pdf`,
+          'application/pdf'
+        );
+
+        setCompressionStats({
+          originalBytes: result.originalBytes,
+          compressedBytes: result.compressedBytes,
+          engineLabel: `iLovePDF (${level})`,
+        });
+
+        setProgress({
+          currentPage: doc.numPages,
+          totalPages: doc.numPages,
+          percentage: 100,
+          statusText: 'iLovePDF compression completed!',
+          isExporting: false,
+          canCancel: false,
+        });
+
+        try {
+          confetti({
+            particleCount: 80,
+            spread: 75,
+            origin: { y: 0.6 },
+          });
+        } catch {
+          // non-critical
+        }
+      } catch (err: unknown) {
+        if (cancelRequestedRef.current) {
+          setProgress((prev) => ({
+            ...prev,
+            isExporting: false,
+            statusText: 'Export cancelled.',
+          }));
+        } else {
+          const message = err instanceof Error ? err.message : 'iLovePDF compression failed.';
+          setError(message);
+          setProgress((prev) => ({
+            ...prev,
+            isExporting: false,
+            statusText: 'iLovePDF compression failed.',
+          }));
+        }
+      } finally {
+        setTimeout(() => {
+          setProgress((prev) => ({ ...prev, isExporting: false }));
+        }, 1200);
       }
     },
     []
@@ -126,7 +287,9 @@ export function usePDFExport() {
   return {
     progress,
     exportError: error,
+    compressionStats,
     triggerExport,
+    triggerILovePdfCompress,
     exportSingleImage,
     cancelExport,
   };

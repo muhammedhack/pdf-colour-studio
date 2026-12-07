@@ -20,11 +20,12 @@ export interface ExportOptions {
   compressionMode?: CompressionMode;
   arrayBuffer?: ArrayBuffer;
   fileName: string;
+  skipDownload?: boolean;
   onProgress?: (progress: ExportProgress) => void;
   shouldCancel?: () => boolean;
 }
 
-function triggerBlobDownload(data: BlobPart, downloadName: string, mimeType: string = 'application/pdf'): void {
+export function triggerBlobDownload(data: BlobPart, downloadName: string, mimeType: string = 'application/pdf'): void {
   const blob = new Blob([data], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -66,9 +67,10 @@ export async function exportFilteredPDF({
   compressionMode = 'smart',
   arrayBuffer,
   fileName,
+  skipDownload = false,
   onProgress,
   shouldCancel,
-}: ExportOptions): Promise<void> {
+}: ExportOptions): Promise<Uint8Array> {
   const totalPages = doc.numPages;
 
   // Original / As-Is (No Compression): Keep untouched pages as original vectors via pdf-lib
@@ -83,26 +85,29 @@ export async function exportFilteredPDF({
     }
 
     if (!anyModified) {
-      onProgress?.({
-        currentPage: totalPages,
-        totalPages,
-        percentage: 90,
-        statusText: 'Preparing original PDF document...',
-        isExporting: true,
-        canCancel: false,
-      });
-      await yieldToUi();
-      const cleanName = fileName.replace(/\.[^/.]+$/, '');
-      triggerBlobDownload(new Uint8Array(arrayBuffer), `${cleanName}_filtered.pdf`, 'application/pdf');
-      onProgress?.({
-        currentPage: totalPages,
-        totalPages,
-        percentage: 100,
-        statusText: 'Download completed successfully!',
-        isExporting: false,
-        canCancel: false,
-      });
-      return;
+      const rawBytes = new Uint8Array(arrayBuffer);
+      if (!skipDownload) {
+        onProgress?.({
+          currentPage: totalPages,
+          totalPages,
+          percentage: 90,
+          statusText: 'Preparing original PDF document...',
+          isExporting: true,
+          canCancel: false,
+        });
+        await yieldToUi();
+        const cleanName = fileName.replace(/\.[^/.]+$/, '');
+        triggerBlobDownload(rawBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
+        onProgress?.({
+          currentPage: totalPages,
+          totalPages,
+          percentage: 100,
+          statusText: 'Download completed successfully!',
+          isExporting: false,
+          canCancel: false,
+        });
+      }
+      return rawBytes;
     }
 
     const srcDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
@@ -180,19 +185,21 @@ export async function exportFilteredPDF({
     });
     await yieldToUi();
 
-    const outBytes = await outDoc.save({ useObjectStreams: false });
-    const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
+    const outBytes = new Uint8Array(await outDoc.save({ useObjectStreams: false }));
+    if (!skipDownload) {
+      const cleanName = fileName.replace(/\.[^/.]+$/, '');
+      triggerBlobDownload(outBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
 
-    onProgress?.({
-      currentPage: totalPages,
-      totalPages,
-      percentage: 100,
-      statusText: 'Download completed successfully!',
-      isExporting: false,
-      canCancel: false,
-    });
-    return;
+      onProgress?.({
+        currentPage: totalPages,
+        totalPages,
+        percentage: 100,
+        statusText: 'Download completed successfully!',
+        isExporting: false,
+        canCancel: false,
+      });
+    }
+    return outBytes;
   }
 
   // Pipelined double-buffered export for smart, lossless, and compact modes
@@ -262,18 +269,21 @@ export async function exportFilteredPDF({
   });
   await yieldToUi();
 
-  const outBytes = await outDoc.save({ useObjectStreams: false });
-  const cleanName = fileName.replace(/\.[^/.]+$/, '');
-  triggerBlobDownload(new Uint8Array(outBytes), `${cleanName}_filtered.pdf`, 'application/pdf');
+  const outBytes = new Uint8Array(await outDoc.save({ useObjectStreams: false }));
+  if (!skipDownload) {
+    const cleanName = fileName.replace(/\.[^/.]+$/, '');
+    triggerBlobDownload(outBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
 
-  onProgress?.({
-    currentPage: totalPages,
-    totalPages,
-    percentage: 100,
-    statusText: 'Download completed successfully!',
-    isExporting: false,
-    canCancel: false,
-  });
+    onProgress?.({
+      currentPage: totalPages,
+      totalPages,
+      percentage: 100,
+      statusText: 'Download completed successfully!',
+      isExporting: false,
+      canCancel: false,
+    });
+  }
+  return outBytes;
 }
 
 /**

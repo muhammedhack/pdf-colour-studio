@@ -29,10 +29,18 @@ const QUALITY_PIXEL_LIMITS: Record<ExportQuality, { maxEdge: number; maxPixels: 
 export function resolveSafeExportScale(
   baseWidthPt: number,
   baseHeightPt: number,
-  quality: ExportQuality
+  quality: ExportQuality,
+  compressionMode: CompressionMode = 'smart'
 ): number {
-  const targetScale = DPI_SCALES[quality] || DPI_SCALES.high;
-  const limits = QUALITY_PIXEL_LIMITS[quality] || QUALITY_PIXEL_LIMITS.high;
+  const targetScale =
+    compressionMode === 'extreme'
+      ? Math.min(DPI_SCALES[quality] || DPI_SCALES.high, 130 / 72)
+      : DPI_SCALES[quality] || DPI_SCALES.high;
+
+  const limits =
+    compressionMode === 'extreme'
+      ? { maxEdge: 1450, maxPixels: 1_650_000 }
+      : QUALITY_PIXEL_LIMITS[quality] || QUALITY_PIXEL_LIMITS.high;
 
   const safeW = Math.max(1, baseWidthPt);
   const safeH = Math.max(1, baseHeightPt);
@@ -150,7 +158,7 @@ export async function renderFilterAndEncodePage(
     orientation: baseVp.width > baseVp.height ? ('landscape' as const) : ('portrait' as const),
   };
 
-  const scale = resolveSafeExportScale(baseVp.width, baseVp.height, quality);
+  const scale = resolveSafeExportScale(baseVp.width, baseVp.height, quality, compressionMode);
   const viewport = page.getViewport({ scale });
 
   const targetW = Math.max(1, Math.floor(viewport.width));
@@ -228,7 +236,12 @@ export async function renderFilterAndEncodePage(
       bytes,
     }));
   } else {
-    const jpegQuality = compressionMode === 'compact' ? 0.82 : 0.94;
+    const jpegQuality =
+      compressionMode === 'extreme'
+        ? 0.62
+        : compressionMode === 'compact'
+        ? 0.8
+        : 0.94;
     encodePromise = canvasToImageBytes(canvas, 'image/jpeg', jpegQuality).then((bytes) => ({
       kind: 'jpg',
       bytes,

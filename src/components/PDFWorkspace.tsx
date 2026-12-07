@@ -13,7 +13,11 @@ import { SplitModal } from './SplitModal';
 import { OCRPanel } from './OCRPanel';
 import { useOCR } from '../hooks/useOCR';
 import { usePageManager } from '../hooks/usePageManager';
-import type { ExportQuality, CompressionMode } from '../types/pdf';
+import type {
+  ExportQuality,
+  CompressionMode,
+  ILovePdfCompressionLevel,
+} from '../types/pdf';
 import {
   Sparkles,
   Sliders,
@@ -64,7 +68,15 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     restorePageConfigs,
   } = usePDFFilters();
 
-  const { progress, exportError, triggerExport, exportSingleImage, cancelExport } = usePDFExport();
+  const {
+    progress,
+    exportError,
+    compressionStats,
+    triggerExport,
+    triggerILovePdfCompress,
+    exportSingleImage,
+    cancelExport,
+  } = usePDFExport();
 
   const {
     isMutatingPages,
@@ -134,6 +146,24 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
       quality,
       info.name,
       compressionMode,
+      loadedPDF.arrayBuffer
+    );
+  };
+
+  const handleCompressWithILovePdf = (
+    quality: ExportQuality,
+    level: ILovePdfCompressionLevel,
+    apiKey?: string
+  ) => {
+    triggerILovePdfCompress(
+      doc,
+      dimensions,
+      pageConfigs,
+      globalConfig,
+      quality,
+      info.name,
+      level,
+      apiKey,
       loadedPDF.arrayBuffer
     );
   };
@@ -378,9 +408,11 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 targetMode={targetMode}
                 onTargetModeChange={setTargetMode}
                 onExportPDF={handleExportPDF}
+                onCompressWithILovePdf={handleCompressWithILovePdf}
                 onExportImage={handleExportImage}
                 onOpenSplit={() => setIsSplitModalOpen(true)}
                 isExporting={progress.isExporting}
+                compressionStats={compressionStats}
               />
             )}
           </div>
@@ -623,9 +655,11 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                   targetMode={targetMode}
                   onTargetModeChange={setTargetMode}
                   onExportPDF={handleExportPDF}
+                  onCompressWithILovePdf={handleCompressWithILovePdf}
                   onExportImage={handleExportImage}
                   onOpenSplit={() => setIsSplitModalOpen(true)}
                   isExporting={progress.isExporting}
+                  compressionStats={compressionStats}
                 />
               )}
             </div>

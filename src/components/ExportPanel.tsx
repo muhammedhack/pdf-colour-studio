@@ -1,7 +1,23 @@
-import React, { useState } from 'react';
-import type { ExportQuality, CompressionMode } from '../types/pdf';
+import React, { useState, useEffect } from 'react';
+import type {
+  ExportQuality,
+  CompressionMode,
+  ILovePdfCompressionLevel,
+} from '../types/pdf';
 import type { FilterTargetMode } from '../hooks/usePDFFilters';
-import { FileDown, Image, ShieldCheck, Scissors } from 'lucide-react';
+import type { CompressionStats } from '../hooks/usePDFExport';
+import { checkILovePdfServerStatus, formatBytes } from '../lib/pdf/iLovePdfClient';
+import {
+  FileDown,
+  Image,
+  ShieldCheck,
+  Scissors,
+  Flame,
+  Cloud,
+  ExternalLink,
+  KeyRound,
+  CheckCircle2,
+} from 'lucide-react';
 
 interface ExportPanelProps {
   currentPage: number;
@@ -9,10 +25,18 @@ interface ExportPanelProps {
   targetMode: FilterTargetMode;
   onTargetModeChange: (mode: FilterTargetMode) => void;
   onExportPDF: (quality: ExportQuality, compressionMode: CompressionMode) => void;
+  onCompressWithILovePdf?: (
+    quality: ExportQuality,
+    level: ILovePdfCompressionLevel,
+    apiKey?: string
+  ) => void;
   onExportImage: (format: 'png' | 'jpg', quality: ExportQuality) => void;
   onOpenSplit?: () => void;
   isExporting: boolean;
+  compressionStats?: CompressionStats | null;
 }
+
+const ILOVEPDF_KEY_STORAGE = 'pdf_studio_ilovepdf_public_key';
 
 export const ExportPanel: React.FC<ExportPanelProps> = ({
   currentPage,
@@ -20,18 +44,66 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   targetMode,
   onTargetModeChange,
   onExportPDF,
+  onCompressWithILovePdf,
   onExportImage,
   onOpenSplit,
   isExporting,
+  compressionStats,
 }) => {
   const [selectedQuality, setSelectedQuality] = useState<ExportQuality>('high');
   const [compressionMode, setCompressionMode] = useState<CompressionMode>('smart');
+  const [iLoveLevel, setILoveLevel] = useState<ILovePdfCompressionLevel>('recommended');
+  const [hasServerKey, setHasServerKey] = useState<boolean>(false);
+  const [userApiKey, setUserApiKey] = useState<string>(() => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem(ILOVEPDF_KEY_STORAGE) || '' : '';
+    } catch {
+      return '';
+    }
+  });
+  const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void checkILovePdfServerStatus().then((configured) => {
+      if (!cancelled) {
+        setHasServerKey(configured);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleApiKeyChange = (val: string) => {
+    setUserApiKey(val);
+    try {
+      if (val.trim()) {
+        window.localStorage.setItem(ILOVEPDF_KEY_STORAGE, val.trim());
+      } else {
+        window.localStorage.removeItem(ILOVEPDF_KEY_STORAGE);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  };
+
+  const canRunILovePdf = hasServerKey || userApiKey.trim().length > 0;
 
   const qualityOptions: { id: ExportQuality; label: string; desc: string; dpi: string }[] = [
     { id: 'high', label: 'High Resolution', desc: 'Optimal crispness for text & graphics', dpi: '220 DPI' },
     { id: 'print', label: 'Ultra Print Sharpness', desc: 'Maximum archival resolution', dpi: '300 DPI' },
     { id: 'standard', label: 'Standard', desc: 'Fast rendering for basic documents', dpi: '150 DPI' },
   ];
+
+  const savedPercent =
+    compressionStats && compressionStats.originalBytes > 0
+      ? Math.round(
+          ((compressionStats.originalBytes - compressionStats.compressedBytes) /
+            compressionStats.originalBytes) *
+            100
+        )
+      : null;
 
   return (
     <div className="space-y-5">
@@ -67,14 +139,14 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         </div>
       </div>
 
-      {/* NEW: Smart Compression Mode Selector */}
+      {/* File Size & Compression Mode Selector */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block">
             File Size & Compression
           </label>
           <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-            No Quality Drop
+            Local & Fast
           </span>
         </div>
 
@@ -110,7 +182,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             </div>
           </label>
 
-          {/* Option 2: 100% Lossless Flate */}
+          {/* Option 2: 100% Lossless */}
           <label
             onClick={() => setCompressionMode('lossless')}
             className={`flex items-start justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
@@ -130,13 +202,13 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
               <div>
                 <p className="font-bold text-slate-900">🎯 100% Lossless (Zero Artifacts)</p>
                 <p className="text-[11px] text-slate-500 mt-0.5 leading-tight">
-                  Pixel-perfect PNG encoding. Maximum archival quality with zero compromise.
+                  Pixel-perfect lossless Flate encoding. Maximum archival quality with zero compromise.
                 </p>
               </div>
             </div>
           </label>
 
-          {/* Option 3: Maximum Compression */}
+          {/* Option 3: Compact */}
           <label
             onClick={() => setCompressionMode('compact')}
             className={`flex items-start justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
@@ -154,14 +226,49 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                 className="accent-indigo-600 w-3.5 h-3.5 mt-0.5"
               />
               <div>
-                <p className="font-bold text-slate-900">📦 Smallest File Size (Compact)</p>
+                <p className="font-bold text-slate-900">📦 Compact (Recommended Share)</p>
                 <p className="text-[11px] text-slate-500 mt-0.5 leading-tight">
-                  Highest compression ratio for emailing, WhatsApp, or instant messaging sharing.
+                  Balanced compression for emailing, WhatsApp, and fast web uploads.
                 </p>
               </div>
             </div>
           </label>
-          {/* Option 4: No Compression (Current Changes) */}
+
+          {/* Option 4: Built-in Extreme Compression */}
+          <label
+            onClick={() => setCompressionMode('extreme')}
+            className={`flex items-start justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+              compressionMode === 'extreme'
+                ? 'border-rose-600 bg-rose-50/60 ring-1 ring-rose-500/20'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-start space-x-2.5">
+              <input
+                type="radio"
+                name="compressionMode"
+                checked={compressionMode === 'extreme'}
+                onChange={() => setCompressionMode('extreme')}
+                className="accent-rose-600 w-3.5 h-3.5 mt-0.5"
+              />
+              <div>
+                <div className="flex items-center space-x-1.5">
+                  <p className="font-bold text-slate-900 flex items-center">
+                    <Flame className="w-3.5 h-3.5 mr-1 text-rose-500" />
+                    Extreme Compression
+                  </p>
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800">
+                    No Key
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-tight">
+                  Smallest KB/MB output locally in-browser (up to 85–90% reduction). Unlimited & free.
+                </p>
+              </div>
+            </div>
+          </label>
+
+          {/* Option 5: No Compression (Current Changes) */}
           <label
             onClick={() => setCompressionMode('original')}
             className={`flex items-start justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
@@ -231,6 +338,121 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         </div>
       </div>
 
+      {/* Official iLovePDF Cloud Compression Card */}
+      {onCompressWithILovePdf && (
+        <div className="p-3.5 bg-gradient-to-br from-rose-50/80 via-white to-orange-50/50 border border-rose-200/80 rounded-2xl space-y-2.5 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center space-x-1.5">
+              <Cloud className="w-4 h-4 text-rose-600" />
+              <span className="font-bold text-xs text-slate-900">iLovePDF API Compression</span>
+            </div>
+            {hasServerKey ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                <CheckCircle2 className="w-3 h-3 mr-1" />
+                API Ready
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowKeyInput((prev) => !prev)}
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-rose-700 border border-rose-200 hover:bg-rose-50 cursor-pointer"
+              >
+                <KeyRound className="w-3 h-3 mr-1" />
+                {userApiKey.trim() ? 'Key Saved' : 'Set Free Key'}
+              </button>
+            )}
+          </div>
+
+          {/* Level Selector */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
+            {(['extreme', 'recommended', 'low'] as ILovePdfCompressionLevel[]).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setILoveLevel(lvl)}
+                className={`py-1 px-2 rounded-md text-[11px] font-semibold capitalize transition-all cursor-pointer ${
+                  iLoveLevel === lvl
+                    ? 'bg-white text-rose-700 shadow-2xs ring-1 ring-rose-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {lvl === 'low' ? 'Less' : lvl}
+              </button>
+            ))}
+          </div>
+
+          {/* Optional API Key Input (when no server env key) */}
+          {!hasServerKey && showKeyInput && (
+            <div className="space-y-1.5 bg-white p-2.5 rounded-xl border border-rose-100">
+              <label className="text-[11px] font-semibold text-slate-700 block">
+                iLoveAPI Public Key (2,500 free credits/mo)
+              </label>
+              <input
+                type="text"
+                value={userApiKey}
+                onChange={(e) => handleApiKeyChange(e.target.value)}
+                placeholder="project_public_..."
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-rose-500"
+              />
+              <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <span>
+                  Get free key at{' '}
+                  <a
+                    href="https://iloveapi.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-rose-600 underline font-semibold"
+                  >
+                    iloveapi.com
+                  </a>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompressionMode('extreme');
+                    onExportPDF(selectedQuality, 'extreme');
+                  }}
+                  disabled={isExporting}
+                  className="text-indigo-600 font-semibold hover:underline cursor-pointer"
+                >
+                  Use Local Extreme instead
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => {
+                if (!canRunILovePdf) {
+                  setShowKeyInput(true);
+                  return;
+                }
+                onCompressWithILovePdf(selectedQuality, iLoveLevel, userApiKey.trim() || undefined);
+              }}
+              className="flex-1 inline-flex items-center justify-center py-2 px-3 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50 transition-all shadow-xs cursor-pointer"
+            >
+              <Cloud className="w-3.5 h-3.5 mr-1.5" />
+              {canRunILovePdf
+                ? `Compress via iLovePDF (${iLoveLevel})`
+                : 'Add Key or Click to Setup'}
+            </button>
+
+            <a
+              href="https://www.ilovepdf.com/compress_pdf"
+              target="_blank"
+              rel="noreferrer"
+              title="Open iLovePDF Compress Web Page"
+              className="p-2 rounded-xl bg-white hover:bg-slate-50 text-slate-600 hover:text-rose-600 border border-slate-200 transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* Split PDF Option Card */}
       {onOpenSplit && (
         <div className="p-3 bg-gradient-to-r from-indigo-50/80 via-blue-50/60 to-slate-50 border border-indigo-200/80 rounded-2xl flex items-center justify-between gap-2 shadow-2xs">
@@ -250,6 +472,23 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           >
             Split Tool
           </button>
+        </div>
+      )}
+
+      {/* Last Export Size Savings Summary */}
+      {compressionStats && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-1">
+          <div className="flex items-center justify-between font-bold">
+            <span>{compressionStats.engineLabel} Complete</span>
+            {savedPercent !== null && savedPercent > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">
+                {savedPercent}% smaller
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-emerald-800 font-mono">
+            {formatBytes(compressionStats.originalBytes)} → {formatBytes(compressionStats.compressedBytes)}
+          </p>
         </div>
       )}
 
@@ -277,6 +516,8 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             ? `Download PDF — Current Changes (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
             : compressionMode === 'lossless'
             ? `Download 100% Lossless PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
+            : compressionMode === 'extreme'
+            ? `Download Extreme Compressed PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
             : `Download Compressed PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`}
         </button>
 
