@@ -12,6 +12,10 @@ import {
   Minimize,
   RefreshCw,
   Brain,
+  FilePlus2,
+  RotateCw,
+  Trash2,
+  Undo2,
 } from 'lucide-react';
 
 interface PDFViewerProps {
@@ -24,6 +28,12 @@ interface PDFViewerProps {
   onOpenOCR?: () => void;
   isOCRActive?: boolean;
   hasOCRResult?: boolean;
+  isMutatingPages?: boolean;
+  canUndoPageEdit?: boolean;
+  onAddBlankPage?: () => void;
+  onRotateCurrentPage?: () => void;
+  onDeleteCurrentPage?: () => void;
+  onUndoPageEdit?: () => void;
 }
 
 export const PDFViewer: React.FC<PDFViewerProps> = ({
@@ -35,6 +45,12 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   onOpenOCR,
   isOCRActive,
   hasOCRResult,
+  isMutatingPages = false,
+  canUndoPageEdit = false,
+  onAddBlankPage,
+  onRotateCurrentPage,
+  onDeleteCurrentPage,
+  onUndoPageEdit,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -221,28 +237,79 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
           </button>
         </div>
 
-        {/* OCR Quick Action Button */}
-        {onOpenOCR && (
-          <button
-            type="button"
-            onClick={onOpenOCR}
-            className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              isOCRActive
-                ? 'bg-indigo-600 text-white shadow-2xs'
-                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80'
-            }`}
-            title="Scan & Read text with OCR"
-          >
-            <Brain className="w-3.5 h-3.5 text-indigo-500 group-hover:text-indigo-600" />
-            <span>OCR Read</span>
-            {hasOCRResult && (
-              <span
-                className={`w-2 h-2 rounded-full ${isOCRActive ? 'bg-white' : 'bg-emerald-500'} ml-0.5`}
-                title="Page text recognized"
-              />
-            )}
-          </button>
-        )}
+        {/* Quick Page Edit & OCR Controls */}
+        <div className="flex items-center space-x-1.5">
+          {onAddBlankPage && (
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={onAddBlankPage}
+              className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 disabled:opacity-40 transition-colors cursor-pointer"
+              title={`Add a new blank page after Page ${currentPage}`}
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">+ Page</span>
+            </button>
+          )}
+
+          {onRotateCurrentPage && (
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={onRotateCurrentPage}
+              className="p-1.5 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 border border-transparent hover:border-indigo-200/70 disabled:opacity-40 transition-colors cursor-pointer"
+              title="Rotate Current Page 90°"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onDeleteCurrentPage && (
+            <button
+              type="button"
+              disabled={isMutatingPages || totalPages <= 1}
+              onClick={onDeleteCurrentPage}
+              className="p-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200/70 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+              title={totalPages <= 1 ? 'Cannot delete the only page' : `Delete Page ${currentPage}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {canUndoPageEdit && onUndoPageEdit && (
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={onUndoPageEdit}
+              className="p-1.5 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 disabled:opacity-40 transition-colors cursor-pointer"
+              title="Undo last page edit"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onOpenOCR && (
+            <button
+              type="button"
+              onClick={onOpenOCR}
+              className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                isOCRActive
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80'
+              }`}
+              title="Scan & Read text with OCR"
+            >
+              <Brain className="w-3.5 h-3.5 text-indigo-500 group-hover:text-indigo-600" />
+              <span>OCR Read</span>
+              {hasOCRResult && (
+                <span
+                  className={`w-2 h-2 rounded-full ${isOCRActive ? 'bg-white' : 'bg-emerald-500'} ml-0.5`}
+                  title="Page text recognized"
+                />
+              )}
+            </button>
+          )}
+        </div>
 
         {/* Zoom & View Controls */}
         <div className="flex items-center space-x-1">

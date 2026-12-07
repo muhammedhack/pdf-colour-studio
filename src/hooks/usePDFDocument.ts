@@ -104,6 +104,36 @@ export function usePDFDocument() {
     }
   }, []);
 
+  /**
+   * Atomically replaces the active PDF document buffer after in-studio page edits
+   * (insert, delete, duplicate, reorder, rotate) without leaving the workspace.
+   */
+  const replaceDocumentBuffer = useCallback(
+    async (nextArrayBuffer: ArrayBuffer): Promise<LoadedPDF> => {
+      const currentName = loadedPDF?.info.name || 'document.pdf';
+      const prevDoc = loadedPDF?.doc;
+      const prevRenderer = rendererRef.current;
+
+      const result = await loadPDFDocument(nextArrayBuffer, currentName);
+      rendererRef.current = new PDFPageRenderer(result.doc);
+      setLoadedPDF(result);
+
+      if (prevRenderer) {
+        prevRenderer.clearCache();
+      }
+      if (prevDoc) {
+        try {
+          prevDoc.cleanup();
+        } catch {
+          // ignore cleanup error
+        }
+      }
+
+      return result;
+    },
+    [loadedPDF]
+  );
+
   return {
     loadedPDF,
     isLoading,
@@ -113,6 +143,7 @@ export function usePDFDocument() {
     loadFile,
     loadFromUrl,
     loadSample,
+    replaceDocumentBuffer,
     resetDocument,
     setError,
   };

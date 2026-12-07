@@ -140,6 +140,18 @@ export function usePDFFilters() {
     setPageConfigs(new Map());
   }, [currentPage, getPageConfig]);
 
+  // Remap per-page custom filter configs after page structure changes (insert, delete, duplicate, move)
+  const remapPageConfigs = useCallback(
+    (mapper: (prev: Map<number, PageFilterConfig>) => Map<number, PageFilterConfig>) => {
+      setPageConfigs((prev) => mapper(prev));
+    },
+    []
+  );
+
+  const restorePageConfigs = useCallback((snapshot: Map<number, PageFilterConfig>) => {
+    setPageConfigs(new Map(snapshot));
+  }, []);
+
   return {
     currentPage,
     setCurrentPage,
@@ -155,5 +167,7 @@ export function usePDFFilters() {
     resetCurrentPage,
     resetAllPages,
     applyCurrentToAll,
+    remapPageConfigs,
+    restorePageConfigs,
   };
 }

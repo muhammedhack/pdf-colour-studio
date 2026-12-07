@@ -23,6 +23,7 @@ export function App() {
     loadFile,
     loadFromUrl,
     loadSample,
+    replaceDocumentBuffer,
     resetDocument,
   } = usePDFDocument();
 
@@ -67,6 +68,7 @@ export function App() {
           <PDFWorkspace
             loadedPDF={loadedPDF}
             renderer={renderer}
+            onReplaceDocumentBuffer={replaceDocumentBuffer}
             onOpenNew={resetDocument}
           />
         </main>

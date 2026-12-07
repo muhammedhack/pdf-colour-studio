@@ -12,6 +12,7 @@ import { ProgressIndicator } from './ProgressIndicator';
 import { SplitModal } from './SplitModal';
 import { OCRPanel } from './OCRPanel';
 import { useOCR } from '../hooks/useOCR';
+import { usePageManager } from '../hooks/usePageManager';
 import type { ExportQuality, CompressionMode } from '../types/pdf';
 import {
   Sparkles,
@@ -24,11 +25,13 @@ import {
   ChevronUp,
   Scissors,
   Brain,
+  X,
 } from 'lucide-react';
 
 interface PDFWorkspaceProps {
   loadedPDF: LoadedPDF;
   renderer: PDFPageRenderer;
+  onReplaceDocumentBuffer: (nextBuffer: ArrayBuffer) => Promise<LoadedPDF>;
   onOpenNew: () => void;
 }
 
@@ -37,6 +40,7 @@ type TabType = 'filters' | 'adjust' | 'ocr' | 'pages' | 'export';
 export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   loadedPDF,
   renderer,
+  onReplaceDocumentBuffer,
 }) => {
   const { doc, info, dimensions } = loadedPDF;
   const totalPages = doc.numPages;
@@ -56,9 +60,33 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     resetCurrentPage,
     resetAllPages,
     applyCurrentToAll,
+    remapPageConfigs,
+    restorePageConfigs,
   } = usePDFFilters();
 
   const { progress, exportError, triggerExport, exportSingleImage, cancelExport } = usePDFExport();
+
+  const {
+    isMutatingPages,
+    pageEditError,
+    canUndoPageEdit,
+    handleAddBlankPage,
+    handleInsertFiles,
+    handleDeletePage,
+    handleDuplicatePage,
+    handleMovePage,
+    handleRotatePage,
+    handleUndoPageEdit,
+    clearPageEditError,
+  } = usePageManager({
+    loadedPDF,
+    currentPage,
+    setCurrentPage,
+    pageConfigs,
+    remapPageConfigs,
+    restorePageConfigs,
+    onReplaceDocumentBuffer,
+  });
 
   const {
     results: ocrResults,
@@ -194,6 +222,15 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onApplyToAll={applyCurrentToAll}
             onResetAll={resetAllPages}
             onResetCurrent={resetCurrentPage}
+            isMutatingPages={isMutatingPages}
+            canUndoPageEdit={canUndoPageEdit}
+            onAddBlankPage={handleAddBlankPage}
+            onInsertFiles={handleInsertFiles}
+            onDeletePage={handleDeletePage}
+            onDuplicatePage={handleDuplicatePage}
+            onMovePage={handleMovePage}
+            onRotatePage={handleRotatePage}
+            onUndoPageEdit={handleUndoPageEdit}
           />
         </div>
 
@@ -212,6 +249,12 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             }}
             isOCRActive={activeTab === 'ocr'}
             hasOCRResult={ocrResults.has(currentPage)}
+            isMutatingPages={isMutatingPages}
+            canUndoPageEdit={canUndoPageEdit}
+            onAddBlankPage={() => handleAddBlankPage(currentPage)}
+            onRotateCurrentPage={() => handleRotatePage(currentPage)}
+            onDeleteCurrentPage={() => handleDeletePage(currentPage)}
+            onUndoPageEdit={handleUndoPageEdit}
           />
         </div>
 
@@ -368,6 +411,12 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             }}
             isOCRActive={activeTab === 'ocr'}
             hasOCRResult={ocrResults.has(currentPage)}
+            isMutatingPages={isMutatingPages}
+            canUndoPageEdit={canUndoPageEdit}
+            onAddBlankPage={() => handleAddBlankPage(currentPage)}
+            onRotateCurrentPage={() => handleRotatePage(currentPage)}
+            onDeleteCurrentPage={() => handleDeletePage(currentPage)}
+            onUndoPageEdit={handleUndoPageEdit}
           />
         </div>
 
@@ -554,6 +603,15 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                     onApplyToAll={applyCurrentToAll}
                     onResetAll={resetAllPages}
                     onResetCurrent={resetCurrentPage}
+                    isMutatingPages={isMutatingPages}
+                    canUndoPageEdit={canUndoPageEdit}
+                    onAddBlankPage={handleAddBlankPage}
+                    onInsertFiles={handleInsertFiles}
+                    onDeletePage={handleDeletePage}
+                    onDuplicatePage={handleDuplicatePage}
+                    onMovePage={handleMovePage}
+                    onRotatePage={handleRotatePage}
+                    onUndoPageEdit={handleUndoPageEdit}
                   />
                 </div>
               )}
@@ -595,6 +653,22 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
         <div className="fixed bottom-16 right-4 z-50 p-4 rounded-xl bg-rose-600 text-white text-xs shadow-xl animate-in fade-in">
           <p className="font-bold">Export Error</p>
           <p>{exportError}</p>
+        </div>
+      )}
+
+      {pageEditError && (
+        <div className="fixed bottom-16 left-4 z-50 p-4 rounded-xl bg-rose-600 text-white text-xs shadow-xl flex items-start gap-3 max-w-sm animate-in fade-in">
+          <div className="flex-1">
+            <p className="font-bold">Page Edit Error</p>
+            <p>{pageEditError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={clearPageEditError}
+            className="text-white/80 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>
