@@ -2,7 +2,7 @@ import type { ColorAdjustments } from '../../types/filters';
 import { buildAdaptiveBackgroundMap } from './documentScanner';
 
 export interface EnhanceProfileDefinition {
-  id: 'enhanceAuto' | 'enhanceText' | 'enhanceDeShadow' | 'enhanceVivid' | 'enhanceHD';
+  id: 'enhancePure' | 'enhanceAuto' | 'enhanceText' | 'enhanceDeShadow' | 'enhanceHD';
   name: string;
   badge?: string;
   description: string;
@@ -12,101 +12,72 @@ export interface EnhanceProfileDefinition {
 
 export const ENHANCE_PROFILES: EnhanceProfileDefinition[] = [
   {
+    id: 'enhancePure',
+    name: 'True Color Clarity',
+    badge: 'Zero Color Shift',
+    description: 'Sharpens text, handwriting & details with 100% unchanged original colors',
+    accentGradient: ['#2563eb', '#06b6d4'],
+    adjustments: {
+      shadowLift: 0,
+      autoLevels: 0,
+      inkDarkness: 0,
+      clarity: 78,
+      sharpness: 14,
+    },
+  },
+  {
     id: 'enhanceAuto',
-    name: 'Smart Auto Enhance',
-    badge: 'Recommended',
-    description: 'Removes shadows, balances contrast, deepens text & sharpens edges',
+    name: 'Smart Color-Safe Enhance',
+    badge: 'Balanced',
+    description: 'Gently lifts uneven shadows & polishes contrast while keeping hues natural',
     accentGradient: ['#6366f1', '#2563eb'],
     adjustments: {
-      brightness: 100,
-      contrast: 105,
-      saturation: 108,
-      exposure: 0,
-      temperature: 0,
-      hue: 0,
-      shadowLift: 75,
-      autoLevels: 65,
-      inkDarkness: 45,
-      clarity: 60,
-      sharpness: 12,
+      shadowLift: 35,
+      autoLevels: 35,
+      inkDarkness: 20,
+      clarity: 68,
+      sharpness: 10,
     },
   },
   {
     id: 'enhanceText',
     name: 'Crisp Text & Faint Ink',
-    badge: 'Xerox Fix',
-    description: 'Makes light handwriting, faded printouts & small fonts bold and clear',
+    badge: 'Faint Ink Fix',
+    description: 'Boosts light handwriting & faded printouts without shifting paper tint',
     accentGradient: ['#0f172a', '#334155'],
     adjustments: {
-      brightness: 100,
-      contrast: 112,
-      saturation: 100,
-      exposure: 0,
-      temperature: 0,
-      hue: 0,
-      shadowLift: 85,
-      autoLevels: 80,
-      inkDarkness: 82,
+      shadowLift: 45,
+      autoLevels: 50,
+      inkDarkness: 55,
       clarity: 75,
-      sharpness: 18,
+      sharpness: 14,
     },
   },
   {
     id: 'enhanceDeShadow',
-    name: 'Shadow & Paper Clean',
-    description: 'Evens dark corners, fold shadows & warm tint while keeping photos soft',
+    name: 'Gentle Shadow Lift',
+    description: 'Evens dark corners & lighting falloff while preserving exact ink & photo hues',
     accentGradient: ['#0ea5e9', '#14b8a6'],
     adjustments: {
-      brightness: 100,
-      contrast: 102,
-      saturation: 105,
-      exposure: 0,
-      temperature: 0,
-      hue: 0,
-      shadowLift: 95,
-      autoLevels: 45,
-      inkDarkness: 25,
-      clarity: 40,
+      shadowLift: 75,
+      autoLevels: 20,
+      inkDarkness: 10,
+      clarity: 45,
       sharpness: 8,
-    },
-  },
-  {
-    id: 'enhanceVivid',
-    name: 'Vivid Color & Charts',
-    description: 'Brightens paper while boosting diagrams, highlights & color graphics',
-    accentGradient: ['#f59e0b', '#ec4899'],
-    adjustments: {
-      brightness: 100,
-      contrast: 110,
-      saturation: 128,
-      exposure: 0,
-      temperature: 0,
-      hue: 0,
-      shadowLift: 60,
-      autoLevels: 55,
-      inkDarkness: 30,
-      clarity: 55,
-      sharpness: 12,
     },
   },
   {
     id: 'enhanceHD',
     name: 'HD Print Crispness',
     badge: 'Print Ready',
-    description: 'Maximum edge-preserving text sharpness & rich ink for clean printing',
+    description: 'Maximum noise-free edge sharpness for crisp high-DPI printing',
     accentGradient: ['#059669', '#0284c7'],
     adjustments: {
-      brightness: 100,
-      contrast: 110,
-      saturation: 106,
-      exposure: 0,
-      temperature: 0,
-      hue: 0,
-      shadowLift: 70,
-      autoLevels: 75,
-      inkDarkness: 60,
+      shadowLift: 30,
+      autoLevels: 40,
+      inkDarkness: 30,
       clarity: 90,
-      sharpness: 24,
+      sharpness: 20,
     },
   },
 ];
@@ -121,13 +92,14 @@ export function hasActiveEnhancements(adjustments: ColorAdjustments): boolean {
 }
 
 /**
- * Builds a fast 256-entry LUT for adaptive percentile histogram contrast stretch.
+ * Builds a gentle 256-entry luminance target array for contrast polish
+ * without crushing anti-aliased text grays or clipping hues.
  */
-function buildAutoLevelsLUT(
+function buildLuminanceLevelsTarget(
   data: Uint8ClampedArray,
   totalPixels: number,
   strength: number
-): Uint8Array | null {
+): Float32Array | null {
   if (strength <= 0 || totalPixels <= 0) return null;
 
   const hist = new Uint32Array(256);
@@ -144,8 +116,9 @@ function buildAutoLevelsLUT(
 
   if (sampledCount < 64) return null;
 
-  const lowTarget = Math.floor(sampledCount * 0.012);
-  const highTarget = Math.floor(sampledCount * 0.965);
+  // Conservative percentiles so anti-aliased stroke edges & warm highlights stay intact
+  const lowTarget = Math.floor(sampledCount * 0.003);
+  const highTarget = Math.floor(sampledCount * 0.99);
 
   let cumulative = 0;
   let pLow = 0;
@@ -164,29 +137,27 @@ function buildAutoLevelsLUT(
     }
   }
 
-  // Guard against solid/blank pages
-  if (pHigh - pLow < 30) return null;
+  if (pHigh - pLow < 35) return null;
 
-  const blackPoint = Math.min(pLow, 95);
-  const whitePoint = Math.max(pHigh, 175);
+  const blackPoint = Math.min(pLow, 42);
+  const whitePoint = Math.max(pHigh, 200);
   const range = whitePoint - blackPoint;
   if (range <= 10) return null;
 
   const alpha = strength / 100;
-  const lut = new Uint8Array(256);
+  const targetLums = new Float32Array(256);
   for (let v = 0; v < 256; v++) {
     const stretched = ((v - blackPoint) * 255) / range;
-    const clampedStretched = stretched < 0 ? 0 : stretched > 255 ? 255 : stretched;
-    const blended = v + (clampedStretched - v) * alpha;
-    lut[v] = blended < 0 ? 0 : blended > 255 ? 255 : Math.round(blended);
+    const clamped = stretched < 0 ? 0 : stretched > 255 ? 255 : stretched;
+    targetLums[v] = v + (clamped - v) * alpha;
   }
 
-  return lut;
+  return targetLums;
 }
 
 /**
- * Runs adaptive shadow cleanup, histogram auto-levels, and faint-ink darkening
- * before preset / color grading transforms.
+ * Color-safe pre-preset enhancements:
+ * Uses uniform luminance scaling (preserving exact R:G:B ratios / hue & color tint).
  */
 export function applyPrePresetEnhancements(
   data: Uint8ClampedArray,
@@ -201,11 +172,20 @@ export function applyPrePresetEnhancements(
 
   if (shadowLift <= 0 && autoLevels <= 0 && inkDarkness <= 0) return;
 
-  // 1. Adaptive shadow & uneven lighting removal
+  // 1. Hue-preserving adaptive shadow lift (scales R,G,B by equal luminance gain)
   if (shadowLift > 0) {
     const bgMap = buildAdaptiveBackgroundMap(data, width, height);
     const alpha = shadowLift / 100;
     const scaleY = height > 1 ? (bgMap.gridH - 1) / (height - 1) : 0;
+
+    // Reference global paper luminance so we lift shadows cleanly without shifting overall brightness/hue
+    let refLum = 255;
+    let maxBgLum = 160;
+    for (let c = 0; c < bgMap.r.length; c++) {
+      const l = 0.299 * bgMap.r[c] + 0.587 * bgMap.g[c] + 0.114 * bgMap.b[c];
+      if (l > maxBgLum) maxBgLum = l;
+    }
+    refLum = Math.max(200, Math.min(255, maxBgLum));
 
     let i = 0;
     for (let y = 0; y < height; y++) {
@@ -239,96 +219,65 @@ export function applyPrePresetEnhancements(
         const bgG = bgMap.g[idx00] * w00 + bgMap.g[idx10] * w10 + bgMap.g[idx01] * w01 + bgMap.g[idx11] * w11;
         const bgB = bgMap.b[idx00] * w00 + bgMap.b[idx10] * w10 + bgMap.b[idx01] * w01 + bgMap.b[idx11] * w11;
 
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
+        const bgLum = Math.max(60, 0.299 * bgR + 0.587 * bgG + 0.114 * bgB);
+        const rawGain = refLum / bgLum;
+        const clampedGain = rawGain < 1 ? 1 : rawGain > 1.85 ? 1.85 : rawGain;
+        const finalGain = 1 + (clampedGain - 1) * alpha;
 
-        let nr = (r / bgR) * 255;
-        let ng = (g / bgG) * 255;
-        let nb = (b / bgB) * 255;
-        if (nr > 255) nr = 255;
-        if (ng > 255) ng = 255;
-        if (nb > 255) nb = 255;
+        if (finalGain !== 1) {
+          const r = data[i] * finalGain;
+          const g = data[i + 1] * finalGain;
+          const b = data[i + 2] * finalGain;
 
-        // Clean faint bright paper grain softly when shadowLift >= 40
-        if (alpha >= 0.4) {
-          const maxC = nr > ng ? (nr > nb ? nr : nb) : ng > nb ? ng : nb;
-          const minC = nr < ng ? (nr < nb ? nr : nb) : ng < nb ? ng : nb;
-          const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-          const lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
-          if (lum > 220 && sat < 0.16) {
-            const tLum = lum >= 242 ? 1 : (lum - 220) / 22;
-            const whiten = tLum * (1 - sat / 0.16) * alpha;
-            nr += (255 - nr) * whiten;
-            ng += (255 - ng) * whiten;
-            nb += (255 - nb) * whiten;
-          }
+          data[i] = r > 255 ? 255 : r;
+          data[i + 1] = g > 255 ? 255 : g;
+          data[i + 2] = b > 255 ? 255 : b;
         }
-
-        const outR = r + (nr - r) * alpha;
-        const outG = g + (ng - g) * alpha;
-        const outB = b + (nb - b) * alpha;
-
-        data[i] = outR < 0 ? 0 : outR > 255 ? 255 : outR;
-        data[i + 1] = outG < 0 ? 0 : outG > 255 ? 255 : outG;
-        data[i + 2] = outB < 0 ? 0 : outB > 255 ? 255 : outB;
       }
     }
   }
 
-  // 2. Histogram Auto-Levels & 3. Faint-Ink Darkness LUT in a single fast pass
+  // 2. Hue-preserving Auto Levels & 3. Faint-Ink Darkness combined into 1 scalar luminance LUT
   const totalPixels = width * height;
-  const levelLUT = autoLevels > 0 ? buildAutoLevelsLUT(data, totalPixels, autoLevels) : null;
+  const levelsTarget = autoLevels > 0 ? buildLuminanceLevelsTarget(data, totalPixels, autoLevels) : null;
 
-  let inkScaleLUT: Float32Array | null = null;
-  if (inkDarkness > 0) {
-    inkScaleLUT = new Float32Array(256);
-    const gamma = 1 + (inkDarkness / 100) * 0.85;
+  if (levelsTarget || inkDarkness > 0) {
+    const lumScaleLUT = new Float32Array(256);
+    const inkGamma = 1 + (inkDarkness / 100) * 0.72;
+
     for (let l = 0; l < 256; l++) {
-      if (l > 0 && l < 190) {
-        const target = 190 * Math.pow(l / 190, gamma);
-        inkScaleLUT[l] = target / l;
-      } else {
-        inkScaleLUT[l] = 1;
+      let target = levelsTarget ? levelsTarget[l] : l;
+      if (inkDarkness > 0 && target > 0 && target < 185) {
+        target = 185 * Math.pow(target / 185, inkGamma);
       }
+      lumScaleLUT[l] = l > 0 ? target / l : 1;
     }
-  }
 
-  if (levelLUT || inkScaleLUT) {
     const len = data.length;
     for (let i = 0; i < len; i += 4) {
       if (data[i + 3] === 0) continue;
 
-      let r = data[i];
-      let g = data[i + 1];
-      let b = data[i + 2];
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) | 0;
+      const scale = lumScaleLUT[lum < 0 ? 0 : lum > 255 ? 255 : lum];
 
-      if (levelLUT) {
-        r = levelLUT[r];
-        g = levelLUT[g];
-        b = levelLUT[b];
+      if (scale !== 1) {
+        const nr = r * scale;
+        const ng = g * scale;
+        const nb = b * scale;
+        data[i] = nr < 0 ? 0 : nr > 255 ? 255 : nr;
+        data[i + 1] = ng < 0 ? 0 : ng > 255 ? 255 : ng;
+        data[i + 2] = nb < 0 ? 0 : nb > 255 ? 255 : nb;
       }
-
-      if (inkScaleLUT) {
-        const lum = (0.299 * r + 0.587 * g + 0.114 * b) | 0;
-        const scale = inkScaleLUT[lum < 0 ? 0 : lum > 255 ? 255 : lum];
-        if (scale !== 1) {
-          r *= scale;
-          g *= scale;
-          b *= scale;
-        }
-      }
-
-      data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
-      data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
-      data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
     }
   }
 }
 
 /**
- * Edge-aware luminance unsharp mask using a 3-row rolling buffer.
- * Sharpens text strokes & line art crisply while ignoring flat paper noise (coring threshold).
+ * Color-preserving edge-aware luminance unsharp mask using a 3-row rolling buffer.
+ * Sharpens text strokes & diagrams crisply without shifting hues or adding paper noise.
  */
 export function applyEdgeAwareClarity(
   data: Uint8ClampedArray,
@@ -380,9 +329,21 @@ export function applyEdgeAwareClarity(
       if (delta > maxBoost) delta = maxBoost;
       else if (delta < -maxBoost) delta = -maxBoost;
 
-      const r = data[idx] + delta;
-      const g = data[idx + 1] + delta;
-      const b = data[idx + 2] + delta;
+      let r: number;
+      let g: number;
+      let b: number;
+
+      // Multiplicative luminance scaling preserves exact hue/saturation of colored ink & highlights
+      if (center >= 12) {
+        const scale = Math.max(0, (center + delta) / center);
+        r = data[idx] * scale;
+        g = data[idx + 1] * scale;
+        b = data[idx + 2] * scale;
+      } else {
+        r = data[idx] + delta;
+        g = data[idx + 1] + delta;
+        b = data[idx + 2] + delta;
+      }
 
       data[idx] = r < 0 ? 0 : r > 255 ? 255 : r;
       data[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;

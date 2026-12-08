@@ -87,10 +87,10 @@ export const EnhancePanel: React.FC<EnhancePanelProps> = ({
           <div>
             <p className="font-bold text-sm flex items-center">
               <Sparkles className="w-4 h-4 mr-1.5 text-amber-300" />
-              Page Quality Enhancer
+              Color-Safe Page Enhancer
             </p>
             <p className="text-[11px] text-indigo-100 mt-0.5 leading-snug">
-              Fixes shadows, faded ink, dull contrast & blurry text automatically.
+              Sharpens text &amp; improves readability while keeping your exact colors intact.
             </p>
           </div>
           {isEnhanced && (
@@ -107,7 +107,7 @@ export const EnhancePanel: React.FC<EnhancePanelProps> = ({
             className="flex-1 inline-flex items-center justify-center py-2 px-3 rounded-xl text-xs font-bold bg-white text-indigo-900 hover:bg-indigo-50 active:scale-[0.98] transition-all shadow-xs cursor-pointer"
           >
             <Wand2 className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
-            Auto Enhance {targetMode === 'all' ? 'All Pages' : `Page ${currentPage}`}
+            Enhance {targetMode === 'all' ? 'All Pages' : `Page ${currentPage}`} (Keep Colors)
           </button>
 
           {isEnhanced && totalPages > 1 && targetMode === 'current' && (

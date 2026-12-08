@@ -206,7 +206,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   const handleApplyEnhanceProfile = useCallback(
     (profile: EnhanceProfileDefinition) => {
       pushSnapshot(`Enhance: ${profile.name}`);
-      applyEnhancement(profile.adjustments, { resetPresetToOriginal: true });
+      applyEnhancement(profile.adjustments);
     },
     [pushSnapshot, applyEnhancement]
   );
@@ -225,9 +225,9 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
 
   const handleQuickEnhance = useCallback(() => {
     if (!hasActiveEnhancements(activeConfig.adjustments)) {
-      const smartAuto = ENHANCE_PROFILES[0];
-      pushSnapshot(`Enhance: ${smartAuto.name}`);
-      applyEnhancement(smartAuto.adjustments, { resetPresetToOriginal: true });
+      const pureClarity = ENHANCE_PROFILES[0];
+      pushSnapshot(`Enhance: ${pureClarity.name}`);
+      applyEnhancement(pureClarity.adjustments);
     }
     setActiveTab('enhance');
     setIsMobileSheetCollapsed(false);

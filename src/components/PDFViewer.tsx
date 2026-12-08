@@ -328,7 +328,7 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80'
               }`}
-              title="Auto Enhance page quality & open Enhance studio"
+              title="Enhance page sharpness & clarity without changing colors"
             >
               <Wand2 className={`w-3.5 h-3.5 ${isEnhanceActive ? 'text-white' : 'text-blue-600'}`} />
               <span>Enhance</span>
