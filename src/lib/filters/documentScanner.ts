@@ -162,8 +162,8 @@ export function buildAdaptiveBackgroundMap(
     }
   }
 
-  // 2. Separable morphological dilation (max-luminance filter) so thick headers/diagrams borrow paper color
-  const dilateRadius = Math.max(3, Math.min(9, Math.round(Math.max(gridW, gridH) * 0.05)));
+  // 2. Gentle morphological dilation (2 cells) so thick headers borrow paper color without smearing across shadows
+  const dilateRadius = Math.max(1, Math.min(3, Math.round(Math.max(gridW, gridH) * 0.018)));
   const tmpR = new Float32Array(totalCells);
   const tmpG = new Float32Array(totalCells);
   const tmpB = new Float32Array(totalCells);
@@ -217,24 +217,24 @@ export function buildAdaptiveBackgroundMap(
     }
   }
 
-  // 3. Two-pass separable box blur for smooth illumination surface without halos
-  const blurRadius = Math.max(2, Math.min(7, Math.round(Math.max(gridW, gridH) * 0.035)));
+  // 3. Single-pass separable box blur for smooth illumination tracking that preserves steep shadow edges
+  const blurRadius = Math.max(1, Math.min(2, Math.round(Math.max(gridW, gridH) * 0.015)));
   boxBlurChannel(gridR, tmpR, tmpLum, gridW, gridH, blurRadius);
-  boxBlurChannel(tmpR, gridR, tmpLum, gridW, gridH, blurRadius);
+  gridR.set(tmpR);
 
   boxBlurChannel(gridG, tmpG, tmpLum, gridW, gridH, blurRadius);
-  boxBlurChannel(tmpG, gridG, tmpLum, gridW, gridH, blurRadius);
+  gridG.set(tmpG);
 
   boxBlurChannel(gridB, tmpB, tmpLum, gridW, gridH, blurRadius);
-  boxBlurChannel(tmpB, gridB, tmpLum, gridW, gridH, blurRadius);
+  gridB.set(tmpB);
 
-  // 4. Find global paper reference & protect large dark graphic regions from over-brightening
+  // 4. Find global paper reference & protect large solid dark photos from over-brightening
   let maxPaperLum = 120;
   for (let i = 0; i < totalCells; i++) {
     const lum = 0.299 * gridR[i] + 0.587 * gridG[i] + 0.114 * gridB[i];
     if (lum > maxPaperLum) maxPaperLum = lum;
   }
-  const minBgLum = Math.max(68, maxPaperLum * 0.42);
+  const minBgLum = Math.max(48, maxPaperLum * 0.28);
 
   for (let i = 0; i < totalCells; i++) {
     let br = gridR[i];
@@ -314,25 +314,25 @@ export function applyDocumentScanPass(
   const { gridW, gridH, r: mapR, g: mapG, b: mapB, xIdx0, xIdx1, xFrac } = bgMap;
   const scaleY = height > 1 ? (gridH - 1) / (height - 1) : 0;
 
-  let whitenMinLum = 205;
-  let whitenFullLum = 236;
+  let whitenMinLum = 192;
+  let whitenFullLum = 228;
   let whitenMaxSat = 0.22;
-  let inkMaxLum = 228;
-  let satBoost = 1.26;
+  let inkMaxLum = 226;
+  let satBoost = 1.28;
   let inkLut = INK_LUT_124;
 
   if (presetId === 'driveColor') {
-    whitenMinLum = 220;
-    whitenFullLum = 242;
+    whitenMinLum = 205;
+    whitenFullLum = 236;
     whitenMaxSat = 0.18;
-    inkMaxLum = 232;
-    satBoost = 1.14;
+    inkMaxLum = 230;
+    satBoost = 1.15;
     inkLut = INK_LUT_110;
   } else if (presetId === 'driveWhiteboard') {
-    whitenMinLum = 195;
-    whitenFullLum = 224;
+    whitenMinLum = 185;
+    whitenFullLum = 218;
     whitenMaxSat = 0.25;
-    inkMaxLum = 224;
+    inkMaxLum = 222;
     satBoost = 1.44;
     inkLut = INK_LUT_134;
   }
