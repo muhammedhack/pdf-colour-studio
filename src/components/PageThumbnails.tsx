@@ -13,6 +13,7 @@ import {
   ArrowUp,
   ArrowDown,
   Undo2,
+  Redo2,
   Loader2,
 } from 'lucide-react';
 
@@ -27,14 +28,18 @@ interface PageThumbnailsProps {
   onResetAll: () => void;
   onResetCurrent: () => void;
   isMutatingPages?: boolean;
-  canUndoPageEdit?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
   onAddBlankPage?: (afterPageNum: number) => void;
   onInsertFiles?: (files: File[], afterPageNum: number) => void;
   onDeletePage?: (pageNum: number) => void;
   onDuplicatePage?: (pageNum: number) => void;
   onMovePage?: (fromPageNum: number, toPageNum: number) => void;
   onRotatePage?: (pageNum: number) => void;
-  onUndoPageEdit?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 const PageThumbnailItem: React.FC<{
@@ -217,14 +222,18 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
   onApplyToAll,
   onResetCurrent,
   isMutatingPages = false,
-  canUndoPageEdit = false,
+  canUndo = false,
+  canRedo = false,
+  undoLabel = null,
+  redoLabel = null,
   onAddBlankPage,
   onInsertFiles,
   onDeletePage,
   onDuplicatePage,
   onMovePage,
   onRotatePage,
-  onUndoPageEdit,
+  onUndo,
+  onRedo,
 }) => {
   const [thumbsByDoc, setThumbsByDoc] = useState<{
     doc: pdfjs.PDFDocumentProxy;
@@ -447,16 +456,31 @@ export const PageThumbnails: React.FC<PageThumbnailsProps> = ({
               </button>
             )}
 
-            {canUndoPageEdit && onUndoPageEdit && (
-              <button
-                type="button"
-                disabled={isMutatingPages}
-                onClick={onUndoPageEdit}
-                title="Undo last page edit"
-                className="p-1.5 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
+            {(onUndo || onRedo) && (
+              <div className="flex items-center bg-white rounded-lg border border-slate-200/90 p-0.5">
+                {onUndo && (
+                  <button
+                    type="button"
+                    disabled={isMutatingPages || !canUndo}
+                    onClick={onUndo}
+                    title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                    className="p-1 rounded text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {onRedo && (
+                  <button
+                    type="button"
+                    disabled={isMutatingPages || !canRedo}
+                    onClick={onRedo}
+                    title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                    className="p-1 rounded text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

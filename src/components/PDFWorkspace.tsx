@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { LoadedPDF } from '../lib/pdf/pdfLoader';
 import { PDFPageRenderer } from '../lib/pdf/pdfRenderer';
 import { usePDFFilters } from '../hooks/usePDFFilters';
 import { usePDFExport } from '../hooks/usePDFExport';
+import { useStudioHistory } from '../hooks/useStudioHistory';
+import { FILTER_PRESETS } from '../lib/filters/filterPresets';
 import { PageThumbnails } from './PageThumbnails';
 import { PDFViewer } from './PDFViewer';
 import { FilterPanel } from './FilterPanel';
@@ -13,6 +15,7 @@ import { SplitModal } from './SplitModal';
 import { OCRPanel } from './OCRPanel';
 import { useOCR } from '../hooks/useOCR';
 import { usePageManager } from '../hooks/usePageManager';
+import type { ColorAdjustments, FilterPresetId } from '../types/filters';
 import type {
   ExportQuality,
   CompressionMode,
@@ -29,6 +32,8 @@ import {
   ChevronUp,
   Scissors,
   Brain,
+  Undo2,
+  Redo2,
   X,
 } from 'lucide-react';
 
@@ -65,8 +70,28 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     resetAllPages,
     applyCurrentToAll,
     remapPageConfigs,
-    restorePageConfigs,
+    restoreFilterState,
   } = usePDFFilters();
+
+  const {
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    isApplyingHistory,
+    pushSnapshot,
+    discardLastSnapshot,
+    undo,
+    redo,
+  } = useStudioHistory({
+    currentArrayBuffer: loadedPDF.arrayBuffer,
+    globalConfig,
+    pageConfigs,
+    currentPage,
+    restoreFilterState,
+    setCurrentPage,
+    onReplaceDocumentBuffer,
+  });
 
   const {
     progress,
@@ -81,22 +106,20 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   const {
     isMutatingPages,
     pageEditError,
-    canUndoPageEdit,
     handleAddBlankPage,
     handleInsertFiles,
     handleDeletePage,
     handleDuplicatePage,
     handleMovePage,
     handleRotatePage,
-    handleUndoPageEdit,
     clearPageEditError,
   } = usePageManager({
     loadedPDF,
     currentPage,
     setCurrentPage,
-    pageConfigs,
     remapPageConfigs,
-    restorePageConfigs,
+    pushHistorySnapshot: pushSnapshot,
+    discardLastHistorySnapshot: discardLastSnapshot,
     onReplaceDocumentBuffer,
   });
 
@@ -136,6 +159,77 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   const [isThumbnailsOpen, setIsThumbnailsOpen] = useState<boolean>(true);
   const [isMobileSheetCollapsed, setIsMobileSheetCollapsed] = useState<boolean>(false);
   const [isSplitModalOpen, setIsSplitModalOpen] = useState<boolean>(false);
+
+  const handleApplyPreset = useCallback(
+    (presetId: FilterPresetId) => {
+      const def = FILTER_PRESETS.find((p) => p.id === presetId);
+      pushSnapshot(`Filter: ${def?.name ?? presetId}`);
+      applyPreset(presetId);
+    },
+    [pushSnapshot, applyPreset]
+  );
+
+  const handleUpdateAdjustment = useCallback(
+    (key: keyof ColorAdjustments, value: number) => {
+      const scopeKey = targetMode === 'current' ? String(currentPage) : 'all';
+      pushSnapshot(`Adjust ${key}`, `adj:${key}:${targetMode}:${scopeKey}`);
+      updateAdjustment(key, value);
+    },
+    [pushSnapshot, updateAdjustment, targetMode, currentPage]
+  );
+
+  const handleResetCurrentPage = useCallback(() => {
+    if (!isPageCustomized(currentPage) && activeConfig.presetId === 'original') return;
+    pushSnapshot(`Reset Page ${currentPage}`);
+    resetCurrentPage();
+  }, [pushSnapshot, resetCurrentPage, isPageCustomized, currentPage, activeConfig.presetId]);
+
+  const handleResetAllPages = useCallback(() => {
+    if (pageConfigs.size === 0 && globalConfig.presetId === 'original') return;
+    pushSnapshot('Reset All Pages');
+    resetAllPages();
+  }, [pushSnapshot, resetAllPages, pageConfigs.size, globalConfig.presetId]);
+
+  const handleApplyCurrentToAll = useCallback(() => {
+    pushSnapshot('Apply Filter to All Pages');
+    applyCurrentToAll();
+  }, [pushSnapshot, applyCurrentToAll]);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+Z (Undo), Ctrl+Y or Ctrl/Cmd+Shift+Z (Redo)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isSplitModalOpen || isMutatingPages || isApplyingHistory) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        const isRangeInput = tag === 'INPUT' && (target as HTMLInputElement).type === 'range';
+        if (
+          !isRangeInput &&
+          (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable)
+        ) {
+          return;
+        }
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (canUndo) {
+          e.preventDefault();
+          void undo();
+        }
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        if (canRedo) {
+          e.preventDefault();
+          void redo();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSplitModalOpen, isMutatingPages, isApplyingHistory, canUndo, canRedo, undo, redo]);
 
   const handleExportPDF = (quality: ExportQuality, compressionMode: CompressionMode) => {
     triggerExport(
@@ -207,8 +301,33 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Right sub-header actions: Split PDF & custom badge */}
-        <div className="flex items-center space-x-2">
+        {/* Right sub-header actions: Undo/Redo, Split PDF & custom badge */}
+        <div className="flex items-center space-x-1.5 sm:space-x-2">
+          {/* Unified Undo / Redo Pill */}
+          <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => void undo()}
+              disabled={!canUndo || isMutatingPages || isApplyingHistory}
+              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-indigo-700 disabled:opacity-35 disabled:hover:bg-transparent disabled:pointer-events-none transition-colors cursor-pointer"
+              title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+            <div className="w-px h-3.5 bg-slate-200 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => void redo()}
+              disabled={!canRedo || isMutatingPages || isApplyingHistory}
+              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white hover:text-indigo-700 disabled:opacity-35 disabled:hover:bg-transparent disabled:pointer-events-none transition-colors cursor-pointer"
+              title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Redo</span>
+            </button>
+          </div>
+
           {/* Prominent Split PDF Trigger */}
           <button
             type="button"
@@ -249,18 +368,22 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onSelectPage={setCurrentPage}
             getPageConfig={getPageConfig}
             isPageCustomized={isPageCustomized}
-            onApplyToAll={applyCurrentToAll}
-            onResetAll={resetAllPages}
-            onResetCurrent={resetCurrentPage}
-            isMutatingPages={isMutatingPages}
-            canUndoPageEdit={canUndoPageEdit}
+            onApplyToAll={handleApplyCurrentToAll}
+            onResetAll={handleResetAllPages}
+            onResetCurrent={handleResetCurrentPage}
+            isMutatingPages={isMutatingPages || isApplyingHistory}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undoLabel={undoLabel}
+            redoLabel={redoLabel}
             onAddBlankPage={handleAddBlankPage}
             onInsertFiles={handleInsertFiles}
             onDeletePage={handleDeletePage}
             onDuplicatePage={handleDuplicatePage}
             onMovePage={handleMovePage}
             onRotatePage={handleRotatePage}
-            onUndoPageEdit={handleUndoPageEdit}
+            onUndo={() => void undo()}
+            onRedo={() => void redo()}
           />
         </div>
 
@@ -272,19 +395,23 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             totalPages={totalPages}
             filterConfig={activeConfig}
             onPageChange={setCurrentPage}
-            onResetPage={resetCurrentPage}
+            onResetPage={handleResetCurrentPage}
             onOpenOCR={() => {
               setActiveTab('ocr');
               setIsMobileSheetCollapsed(false);
             }}
             isOCRActive={activeTab === 'ocr'}
             hasOCRResult={ocrResults.has(currentPage)}
-            isMutatingPages={isMutatingPages}
-            canUndoPageEdit={canUndoPageEdit}
+            isMutatingPages={isMutatingPages || isApplyingHistory}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undoLabel={undoLabel}
+            redoLabel={redoLabel}
             onAddBlankPage={() => handleAddBlankPage(currentPage)}
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
-            onUndoPageEdit={handleUndoPageEdit}
+            onUndo={() => void undo()}
+            onRedo={() => void redo()}
           />
         </div>
 
@@ -353,7 +480,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             {activeTab === 'filters' && (
               <FilterPanel
                 selectedPresetId={activeConfig.presetId}
-                onSelectPreset={applyPreset}
+                onSelectPreset={handleApplyPreset}
                 onOpenAdjust={() => setActiveTab('adjust')}
               />
             )}
@@ -362,8 +489,8 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
               <AdjustmentSliders
                 adjustments={activeConfig.adjustments}
                 activePresetId={activeConfig.presetId}
-                onChange={updateAdjustment}
-                onReset={resetCurrentPage}
+                onChange={handleUpdateAdjustment}
+                onReset={handleResetCurrentPage}
               />
             )}
 
@@ -436,19 +563,23 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             totalPages={totalPages}
             filterConfig={activeConfig}
             onPageChange={setCurrentPage}
-            onResetPage={resetCurrentPage}
+            onResetPage={handleResetCurrentPage}
             onOpenOCR={() => {
               setActiveTab('ocr');
               setIsMobileSheetCollapsed(false);
             }}
             isOCRActive={activeTab === 'ocr'}
             hasOCRResult={ocrResults.has(currentPage)}
-            isMutatingPages={isMutatingPages}
-            canUndoPageEdit={canUndoPageEdit}
+            isMutatingPages={isMutatingPages || isApplyingHistory}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undoLabel={undoLabel}
+            redoLabel={redoLabel}
             onAddBlankPage={() => handleAddBlankPage(currentPage)}
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
-            onUndoPageEdit={handleUndoPageEdit}
+            onUndo={() => void undo()}
+            onRedo={() => void redo()}
           />
         </div>
 
@@ -575,7 +706,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
               {activeTab === 'filters' && (
                 <FilterPanel
                   selectedPresetId={activeConfig.presetId}
-                  onSelectPreset={applyPreset}
+                  onSelectPreset={handleApplyPreset}
                   onOpenAdjust={() => setActiveTab('adjust')}
                 />
               )}
@@ -584,8 +715,8 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 <AdjustmentSliders
                   adjustments={activeConfig.adjustments}
                   activePresetId={activeConfig.presetId}
-                  onChange={updateAdjustment}
-                  onReset={resetCurrentPage}
+                  onChange={handleUpdateAdjustment}
+                  onReset={handleResetCurrentPage}
                 />
               )}
 
@@ -632,18 +763,22 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                     onSelectPage={setCurrentPage}
                     getPageConfig={getPageConfig}
                     isPageCustomized={isPageCustomized}
-                    onApplyToAll={applyCurrentToAll}
-                    onResetAll={resetAllPages}
-                    onResetCurrent={resetCurrentPage}
-                    isMutatingPages={isMutatingPages}
-                    canUndoPageEdit={canUndoPageEdit}
+                    onApplyToAll={handleApplyCurrentToAll}
+                    onResetAll={handleResetAllPages}
+                    onResetCurrent={handleResetCurrentPage}
+                    isMutatingPages={isMutatingPages || isApplyingHistory}
+                    canUndo={canUndo}
+                    canRedo={canRedo}
+                    undoLabel={undoLabel}
+                    redoLabel={redoLabel}
                     onAddBlankPage={handleAddBlankPage}
                     onInsertFiles={handleInsertFiles}
                     onDeletePage={handleDeletePage}
                     onDuplicatePage={handleDuplicatePage}
                     onMovePage={handleMovePage}
                     onRotatePage={handleRotatePage}
-                    onUndoPageEdit={handleUndoPageEdit}
+                    onUndo={() => void undo()}
+                    onRedo={() => void redo()}
                   />
                 </div>
               )}

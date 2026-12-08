@@ -16,6 +16,7 @@ import {
   RotateCw,
   Trash2,
   Undo2,
+  Redo2,
 } from 'lucide-react';
 
 interface PDFViewerProps {
@@ -29,11 +30,15 @@ interface PDFViewerProps {
   isOCRActive?: boolean;
   hasOCRResult?: boolean;
   isMutatingPages?: boolean;
-  canUndoPageEdit?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
   onAddBlankPage?: () => void;
   onRotateCurrentPage?: () => void;
   onDeleteCurrentPage?: () => void;
-  onUndoPageEdit?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export const PDFViewer: React.FC<PDFViewerProps> = ({
@@ -46,11 +51,15 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   isOCRActive,
   hasOCRResult,
   isMutatingPages = false,
-  canUndoPageEdit = false,
+  canUndo = false,
+  canRedo = false,
+  undoLabel = null,
+  redoLabel = null,
   onAddBlankPage,
   onRotateCurrentPage,
   onDeleteCurrentPage,
-  onUndoPageEdit,
+  onUndo,
+  onRedo,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -276,16 +285,31 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
             </button>
           )}
 
-          {canUndoPageEdit && onUndoPageEdit && (
-            <button
-              type="button"
-              disabled={isMutatingPages}
-              onClick={onUndoPageEdit}
-              className="p-1.5 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 disabled:opacity-40 transition-colors cursor-pointer"
-              title="Undo last page edit"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
+          {(onUndo || onRedo) && (
+            <div className="flex items-center bg-slate-100/90 rounded-lg p-0.5 border border-slate-200/80">
+              {onUndo && (
+                <button
+                  type="button"
+                  disabled={isMutatingPages || !canUndo}
+                  onClick={onUndo}
+                  className="p-1.5 rounded-md text-slate-700 hover:text-indigo-700 hover:bg-white disabled:opacity-35 disabled:hover:bg-transparent disabled:pointer-events-none transition-colors cursor-pointer"
+                  title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onRedo && (
+                <button
+                  type="button"
+                  disabled={isMutatingPages || !canRedo}
+                  onClick={onRedo}
+                  className="p-1.5 rounded-md text-slate-700 hover:text-indigo-700 hover:bg-white disabled:opacity-35 disabled:hover:bg-transparent disabled:pointer-events-none transition-colors cursor-pointer"
+                  title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           )}
 
           {onOpenOCR && (

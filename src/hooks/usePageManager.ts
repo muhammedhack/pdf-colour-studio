@@ -10,47 +10,29 @@ import {
   rotatePdfPage,
 } from '../lib/pdf/pdfPageEditor';
 
-interface UndoSnapshot {
-  arrayBuffer: ArrayBuffer;
-  pageConfigs: Map<number, PageFilterConfig>;
-  currentPage: number;
-}
-
 interface UsePageManagerOptions {
   loadedPDF: LoadedPDF;
   currentPage: number;
   setCurrentPage: (page: number) => void;
-  pageConfigs: Map<number, PageFilterConfig>;
   remapPageConfigs: (
     mapper: (prev: Map<number, PageFilterConfig>) => Map<number, PageFilterConfig>
   ) => void;
-  restorePageConfigs: (snapshot: Map<number, PageFilterConfig>) => void;
+  pushHistorySnapshot: (label: string) => void;
+  discardLastHistorySnapshot: () => void;
   onReplaceDocumentBuffer: (nextBuffer: ArrayBuffer) => Promise<LoadedPDF>;
 }
-
-const MAX_UNDO_STEPS = 10;
 
 export function usePageManager({
   loadedPDF,
   currentPage,
   setCurrentPage,
-  pageConfigs,
   remapPageConfigs,
-  restorePageConfigs,
+  pushHistorySnapshot,
+  discardLastHistorySnapshot,
   onReplaceDocumentBuffer,
 }: UsePageManagerOptions) {
   const [isMutatingPages, setIsMutatingPages] = useState(false);
   const [pageEditError, setPageEditError] = useState<string | null>(null);
-  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
-
-  const pushUndoSnapshot = useCallback(() => {
-    const snapshot: UndoSnapshot = {
-      arrayBuffer: loadedPDF.arrayBuffer,
-      pageConfigs: new Map(pageConfigs),
-      currentPage,
-    };
-    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
-  }, [loadedPDF.arrayBuffer, pageConfigs, currentPage]);
 
   const handleAddBlankPage = useCallback(
     async (afterPageNum: number = currentPage) => {
@@ -59,7 +41,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Add Blank Page after Page ${afterPageNum}`);
         const { arrayBuffer, insertedPageNum } = await insertBlankPage(
           loadedPDF.arrayBuffer,
           afterPageNum
@@ -76,6 +58,7 @@ export function usePageManager({
 
         setCurrentPage(insertedPageNum);
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to add blank page.');
       } finally {
         setIsMutatingPages(false);
@@ -85,7 +68,8 @@ export function usePageManager({
       isMutatingPages,
       currentPage,
       loadedPDF.arrayBuffer,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
       remapPageConfigs,
       setCurrentPage,
@@ -99,7 +83,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Insert ${files.length} File${files.length > 1 ? 's' : ''}`);
         const { arrayBuffer, insertedCount, firstInsertedPageNum } = await insertFilesAsPages(
           loadedPDF.arrayBuffer,
           files,
@@ -117,6 +101,7 @@ export function usePageManager({
 
         setCurrentPage(firstInsertedPageNum);
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to insert pages.');
       } finally {
         setIsMutatingPages(false);
@@ -126,7 +111,8 @@ export function usePageManager({
       isMutatingPages,
       currentPage,
       loadedPDF.arrayBuffer,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
       remapPageConfigs,
       setCurrentPage,
@@ -145,7 +131,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Delete Page ${pageNum}`);
         const { arrayBuffer, nextPageNum } = await deletePdfPage(loadedPDF.arrayBuffer, pageNum);
         await onReplaceDocumentBuffer(arrayBuffer);
 
@@ -164,6 +150,7 @@ export function usePageManager({
           setCurrentPage(currentPage - 1);
         }
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to delete page.');
       } finally {
         setIsMutatingPages(false);
@@ -174,7 +161,8 @@ export function usePageManager({
       currentPage,
       loadedPDF.doc.numPages,
       loadedPDF.arrayBuffer,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
       remapPageConfigs,
       setCurrentPage,
@@ -188,7 +176,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Duplicate Page ${pageNum}`);
         const { arrayBuffer, duplicatedPageNum } = await duplicatePdfPage(
           loadedPDF.arrayBuffer,
           pageNum
@@ -206,13 +194,17 @@ export function usePageManager({
           });
           const copiedConfig = prev.get(pageNum);
           if (copiedConfig) {
-            next.set(duplicatedPageNum, { ...copiedConfig });
+            next.set(duplicatedPageNum, {
+              ...copiedConfig,
+              adjustments: { ...copiedConfig.adjustments },
+            });
           }
           return next;
         });
 
         setCurrentPage(duplicatedPageNum);
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to duplicate page.');
       } finally {
         setIsMutatingPages(false);
@@ -222,7 +214,8 @@ export function usePageManager({
       isMutatingPages,
       currentPage,
       loadedPDF.arrayBuffer,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
       remapPageConfigs,
       setCurrentPage,
@@ -245,7 +238,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Move Page ${fromPageNum} to ${toPageNum}`);
         const { arrayBuffer, movedPageNum } = await movePdfPage(
           loadedPDF.arrayBuffer,
           fromPageNum,
@@ -275,6 +268,7 @@ export function usePageManager({
           }
         }
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to reorder page.');
       } finally {
         setIsMutatingPages(false);
@@ -285,7 +279,8 @@ export function usePageManager({
       loadedPDF.doc.numPages,
       loadedPDF.arrayBuffer,
       currentPage,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
       remapPageConfigs,
       setCurrentPage,
@@ -299,7 +294,7 @@ export function usePageManager({
       setPageEditError(null);
 
       try {
-        pushUndoSnapshot();
+        pushHistorySnapshot(`Rotate Page ${pageNum}`);
         const { arrayBuffer } = await rotatePdfPage(
           loadedPDF.arrayBuffer,
           pageNum,
@@ -307,6 +302,7 @@ export function usePageManager({
         );
         await onReplaceDocumentBuffer(arrayBuffer);
       } catch (err: unknown) {
+        discardLastHistorySnapshot();
         setPageEditError(err instanceof Error ? err.message : 'Failed to rotate page.');
       } finally {
         setIsMutatingPages(false);
@@ -316,28 +312,11 @@ export function usePageManager({
       isMutatingPages,
       currentPage,
       loadedPDF.arrayBuffer,
-      pushUndoSnapshot,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
       onReplaceDocumentBuffer,
     ]
   );
-
-  const handleUndoPageEdit = useCallback(async () => {
-    if (isMutatingPages || undoStack.length === 0) return;
-    const last = undoStack[undoStack.length - 1];
-    setIsMutatingPages(true);
-    setPageEditError(null);
-
-    try {
-      await onReplaceDocumentBuffer(last.arrayBuffer);
-      restorePageConfigs(last.pageConfigs);
-      setCurrentPage(last.currentPage);
-      setUndoStack((prev) => prev.slice(0, -1));
-    } catch (err: unknown) {
-      setPageEditError(err instanceof Error ? err.message : 'Failed to undo page change.');
-    } finally {
-      setIsMutatingPages(false);
-    }
-  }, [isMutatingPages, undoStack, onReplaceDocumentBuffer, restorePageConfigs, setCurrentPage]);
 
   const clearPageEditError = useCallback(() => {
     setPageEditError(null);
@@ -346,14 +325,12 @@ export function usePageManager({
   return {
     isMutatingPages,
     pageEditError,
-    canUndoPageEdit: undoStack.length > 0,
     handleAddBlankPage,
     handleInsertFiles,
     handleDeletePage,
     handleDuplicatePage,
     handleMovePage,
     handleRotatePage,
-    handleUndoPageEdit,
     clearPageEditError,
   };
 }

@@ -152,6 +152,21 @@ export function usePDFFilters() {
     setPageConfigs(new Map(snapshot));
   }, []);
 
+  const restoreFilterState = useCallback(
+    (nextGlobal: PageFilterConfig, nextPageConfigs: Map<number, PageFilterConfig>) => {
+      setGlobalConfig({
+        ...nextGlobal,
+        adjustments: { ...nextGlobal.adjustments },
+      });
+      const cloned = new Map<number, PageFilterConfig>();
+      nextPageConfigs.forEach((val, key) => {
+        cloned.set(key, { ...val, adjustments: { ...val.adjustments } });
+      });
+      setPageConfigs(cloned);
+    },
+    []
+  );
+
   return {
     currentPage,
     setCurrentPage,
@@ -169,5 +184,6 @@ export function usePDFFilters() {
     applyCurrentToAll,
     remapPageConfigs,
     restorePageConfigs,
+    restoreFilterState,
   };
 }
