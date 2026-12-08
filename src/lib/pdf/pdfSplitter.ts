@@ -264,7 +264,7 @@ export async function splitPDFFiltered(
 
     const pdfBytes = await buildGroupPDF(pageGroups[0]);
     const rangeLabel = formatPageRange(pageGroups[0]).replace(/[, ]+/g, '_');
-    triggerDownload(pdfBytes, `${cleanBase}_filtered_p${rangeLabel}.pdf`);
+    triggerDownload(pdfBytes, `${cleanBase}_p${rangeLabel}.pdf`);
 
     if (onProgress) {
       onProgress({
@@ -296,7 +296,7 @@ export async function splitPDFFiltered(
 
     const pdfBytes = await buildGroupPDF(pages);
     const rangeLabel = formatPageRange(pages).replace(/[, ]+/g, '_');
-    zip.file(`${cleanBase}_filtered_p${rangeLabel}.pdf`, pdfBytes);
+    zip.file(`${cleanBase}_p${rangeLabel}.pdf`, pdfBytes);
   }
 
   if (onProgress) {
@@ -310,7 +310,7 @@ export async function splitPDFFiltered(
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
-  triggerDownload(zipBlob, `${cleanBase}_filtered_split.zip`, 'application/zip');
+  triggerDownload(zipBlob, `${cleanBase}_split_files.zip`, 'application/zip');
 
   if (onProgress) {
     onProgress({

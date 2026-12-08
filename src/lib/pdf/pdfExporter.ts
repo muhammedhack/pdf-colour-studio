@@ -88,7 +88,7 @@ export async function exportFilteredPDF({
         });
         await yieldToUi();
         const cleanName = fileName.replace(/\.[^/.]+$/, '');
-        triggerBlobDownload(rawBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
+        triggerBlobDownload(rawBytes, `${cleanName}.pdf`, 'application/pdf');
         onProgress?.({
           currentPage: totalPages,
           totalPages,
@@ -179,7 +179,7 @@ export async function exportFilteredPDF({
     const outBytes = new Uint8Array(await outDoc.save({ useObjectStreams: false }));
     if (!skipDownload) {
       const cleanName = fileName.replace(/\.[^/.]+$/, '');
-      triggerBlobDownload(outBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
+      triggerBlobDownload(outBytes, `${cleanName}.pdf`, 'application/pdf');
 
       onProgress?.({
         currentPage: totalPages,
@@ -263,7 +263,7 @@ export async function exportFilteredPDF({
   const outBytes = new Uint8Array(await outDoc.save({ useObjectStreams: false }));
   if (!skipDownload) {
     const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    triggerBlobDownload(outBytes, `${cleanName}_filtered.pdf`, 'application/pdf');
+    triggerBlobDownload(outBytes, `${cleanName}.pdf`, 'application/pdf');
 
     onProgress?.({
       currentPage: totalPages,
@@ -316,7 +316,7 @@ export async function exportSinglePageImage(
     const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
     const bytes = await canvasToImageBytes(canvas, mimeType, format === 'jpg' ? 0.95 : undefined);
     const cleanName = fileName.replace(/\.[^/.]+$/, '');
-    triggerBlobDownload(new Uint8Array(bytes), `${cleanName}_p${pageNum}_filtered.${format}`, mimeType);
+    triggerBlobDownload(new Uint8Array(bytes), `${cleanName}_p${pageNum}.${format}`, mimeType);
   } finally {
     canvas.width = 0;
     canvas.height = 0;
