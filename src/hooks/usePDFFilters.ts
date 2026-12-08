@@ -135,10 +135,48 @@ export function usePDFFilters() {
     const current = getPageConfig(currentPage);
     setGlobalConfig({
       ...current,
+      adjustments: { ...current.adjustments },
       isCustomized: false,
     });
     setPageConfigs(new Map());
   }, [currentPage, getPageConfig]);
+
+  // Apply enhancement patch to current page or all pages
+  const applyEnhancement = useCallback(
+    (
+      adjustmentsPatch: Partial<ColorAdjustments>,
+      options?: { resetPresetToOriginal?: boolean; scopeOverride?: FilterTargetMode }
+    ) => {
+      const scope = options?.scopeOverride ?? targetMode;
+      if (scope === 'all') {
+        const basePreset = options?.resetPresetToOriginal ? 'original' : globalConfig.presetId;
+        setGlobalConfig({
+          presetId: basePreset,
+          adjustments: {
+            ...globalConfig.adjustments,
+            ...adjustmentsPatch,
+          },
+          isCustomized: false,
+        });
+        setPageConfigs(new Map());
+      } else {
+        setPageConfigs((prev) => {
+          const current = prev.get(currentPage) || globalConfig;
+          const next = new Map(prev);
+          next.set(currentPage, {
+            presetId: options?.resetPresetToOriginal ? 'original' : current.presetId,
+            isCustomized: true,
+            adjustments: {
+              ...current.adjustments,
+              ...adjustmentsPatch,
+            },
+          });
+          return next;
+        });
+      }
+    },
+    [targetMode, currentPage, globalConfig]
+  );
 
   // Remap per-page custom filter configs after page structure changes (insert, delete, duplicate, move)
   const remapPageConfigs = useCallback(
@@ -182,6 +220,7 @@ export function usePDFFilters() {
     resetCurrentPage,
     resetAllPages,
     applyCurrentToAll,
+    applyEnhancement,
     remapPageConfigs,
     restorePageConfigs,
     restoreFilterState,

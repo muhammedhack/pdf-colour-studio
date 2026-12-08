@@ -17,6 +17,7 @@ import {
   Trash2,
   Undo2,
   Redo2,
+  Wand2,
 } from 'lucide-react';
 
 interface PDFViewerProps {
@@ -26,6 +27,9 @@ interface PDFViewerProps {
   filterConfig: PageFilterConfig;
   onPageChange: (newPage: number) => void;
   onResetPage: () => void;
+  onQuickEnhance?: () => void;
+  isEnhanceActive?: boolean;
+  hasEnhanceResult?: boolean;
   onOpenOCR?: () => void;
   isOCRActive?: boolean;
   hasOCRResult?: boolean;
@@ -47,6 +51,9 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   totalPages,
   filterConfig,
   onPageChange,
+  onQuickEnhance,
+  isEnhanceActive,
+  hasEnhanceResult,
   onOpenOCR,
   isOCRActive,
   hasOCRResult,
@@ -310,6 +317,28 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {onQuickEnhance && (
+            <button
+              type="button"
+              onClick={onQuickEnhance}
+              className={`flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                isEnhanceActive
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80'
+              }`}
+              title="Auto Enhance page quality & open Enhance studio"
+            >
+              <Wand2 className={`w-3.5 h-3.5 ${isEnhanceActive ? 'text-white' : 'text-blue-600'}`} />
+              <span>Enhance</span>
+              {hasEnhanceResult && (
+                <span
+                  className={`w-2 h-2 rounded-full ${isEnhanceActive ? 'bg-white' : 'bg-emerald-500'} ml-0.5`}
+                  title="Page enhanced"
+                />
+              )}
+            </button>
           )}
 
           {onOpenOCR && (

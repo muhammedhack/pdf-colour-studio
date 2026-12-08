@@ -8,6 +8,7 @@ import type {
   ILovePdfCompressionLevel,
 } from '../types/pdf';
 import type { PageFilterConfig } from '../types/filters';
+import { isDefaultAdjustments } from '../types/filters';
 import {
   exportFilteredPDF,
   exportSinglePageImage,
@@ -151,17 +152,7 @@ export function usePDFExport() {
         let anyModified = false;
         for (let p = 1; p <= doc.numPages; p++) {
           const cfg = pageConfigs.get(p) || defaultConfig;
-          const a = cfg.adjustments;
-          if (
-            cfg.presetId !== 'original' ||
-            a.brightness !== 100 ||
-            a.contrast !== 100 ||
-            a.saturation !== 100 ||
-            a.exposure !== 0 ||
-            a.temperature !== 0 ||
-            a.hue !== 0 ||
-            a.sharpness !== 0
-          ) {
+          if (cfg.presetId !== 'original' || !isDefaultAdjustments(cfg.adjustments)) {
             anyModified = true;
             break;
           }

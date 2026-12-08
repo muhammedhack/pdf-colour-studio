@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist';
 import { PDFDocument } from 'pdf-lib';
 import type { PageDimensions, ExportQuality, ExportProgress, CompressionMode } from '../../types/pdf';
 import type { PageFilterConfig } from '../../types/filters';
+import { isDefaultAdjustments } from '../../types/filters';
 import { applyFiltersInPlace } from '../filters/canvasFilters';
 import {
   resolveSafeExportScale,
@@ -41,17 +42,7 @@ export function triggerBlobDownload(data: BlobPart, downloadName: string, mimeTy
  * Checks whether a page's filter config is completely unmodified ('original' + default sliders)
  */
 function isDefaultPageConfig(config: PageFilterConfig): boolean {
-  if (config.presetId !== 'original') return false;
-  const a = config.adjustments;
-  return (
-    a.brightness === 100 &&
-    a.contrast === 100 &&
-    a.saturation === 100 &&
-    a.exposure === 0 &&
-    a.temperature === 0 &&
-    a.hue === 0 &&
-    a.sharpness === 0
-  );
+  return config.presetId === 'original' && isDefaultAdjustments(config.adjustments);
 }
 
 /**

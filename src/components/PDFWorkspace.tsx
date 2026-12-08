@@ -5,9 +5,15 @@ import { usePDFFilters } from '../hooks/usePDFFilters';
 import { usePDFExport } from '../hooks/usePDFExport';
 import { useStudioHistory } from '../hooks/useStudioHistory';
 import { FILTER_PRESETS } from '../lib/filters/filterPresets';
+import {
+  ENHANCE_PROFILES,
+  hasActiveEnhancements,
+  type EnhanceProfileDefinition,
+} from '../lib/filters/pageEnhancer';
 import { PageThumbnails } from './PageThumbnails';
 import { PDFViewer } from './PDFViewer';
 import { FilterPanel } from './FilterPanel';
+import { EnhancePanel } from './EnhancePanel';
 import { AdjustmentSliders } from './AdjustmentSliders';
 import { ExportPanel } from './ExportPanel';
 import { ProgressIndicator } from './ProgressIndicator';
@@ -34,6 +40,7 @@ import {
   Brain,
   Undo2,
   Redo2,
+  Wand2,
   X,
 } from 'lucide-react';
 
@@ -44,7 +51,7 @@ interface PDFWorkspaceProps {
   onOpenNew: () => void;
 }
 
-type TabType = 'filters' | 'adjust' | 'ocr' | 'pages' | 'export';
+type TabType = 'filters' | 'enhance' | 'adjust' | 'ocr' | 'pages' | 'export';
 
 export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   loadedPDF,
@@ -69,6 +76,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     resetCurrentPage,
     resetAllPages,
     applyCurrentToAll,
+    applyEnhancement,
     remapPageConfigs,
     restoreFilterState,
   } = usePDFFilters();
@@ -194,6 +202,38 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     pushSnapshot('Apply Filter to All Pages');
     applyCurrentToAll();
   }, [pushSnapshot, applyCurrentToAll]);
+
+  const handleApplyEnhanceProfile = useCallback(
+    (profile: EnhanceProfileDefinition) => {
+      pushSnapshot(`Enhance: ${profile.name}`);
+      applyEnhancement(profile.adjustments, { resetPresetToOriginal: true });
+    },
+    [pushSnapshot, applyEnhancement]
+  );
+
+  const handleResetEnhance = useCallback(() => {
+    if (!hasActiveEnhancements(activeConfig.adjustments)) return;
+    pushSnapshot('Clear Page Enhancement');
+    applyEnhancement({
+      shadowLift: 0,
+      autoLevels: 0,
+      inkDarkness: 0,
+      clarity: 0,
+      sharpness: 0,
+    });
+  }, [pushSnapshot, applyEnhancement, activeConfig.adjustments]);
+
+  const handleQuickEnhance = useCallback(() => {
+    if (!hasActiveEnhancements(activeConfig.adjustments)) {
+      const smartAuto = ENHANCE_PROFILES[0];
+      pushSnapshot(`Enhance: ${smartAuto.name}`);
+      applyEnhancement(smartAuto.adjustments, { resetPresetToOriginal: true });
+    }
+    setActiveTab('enhance');
+    setIsMobileSheetCollapsed(false);
+  }, [activeConfig.adjustments, pushSnapshot, applyEnhancement]);
+
+  const isCurrentPageEnhanced = hasActiveEnhancements(activeConfig.adjustments);
 
   // Global keyboard shortcuts: Ctrl/Cmd+Z (Undo), Ctrl+Y or Ctrl/Cmd+Shift+Z (Redo)
   useEffect(() => {
@@ -396,6 +436,9 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             filterConfig={activeConfig}
             onPageChange={setCurrentPage}
             onResetPage={handleResetCurrentPage}
+            onQuickEnhance={handleQuickEnhance}
+            isEnhanceActive={activeTab === 'enhance'}
+            hasEnhanceResult={isCurrentPageEnhanced}
             onOpenOCR={() => {
               setActiveTab('ocr');
               setIsMobileSheetCollapsed(false);
@@ -418,59 +461,75 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
         {/* RIGHT PANEL: Controls, Filters & Export */}
         <div className="w-80 lg:w-96 flex-shrink-0 bg-white border-l border-slate-200/80 flex flex-col h-full z-20">
           {/* Desktop Right Panel Tabs */}
-          <div className="grid grid-cols-4 border-b border-slate-200/80 p-1.5 gap-1 bg-slate-50/70">
+          <div className="grid grid-cols-5 border-b border-slate-200/80 p-1.5 gap-1 bg-slate-50/70">
             <button
               type="button"
               onClick={() => setActiveTab('filters')}
-              className={`flex items-center justify-center py-2 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 activeTab === 'filters'
                   ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-indigo-600 flex-shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 mb-0.5 text-indigo-600 flex-shrink-0" />
               <span className="truncate">Presets</span>
             </button>
 
             <button
               type="button"
+              onClick={() => setActiveTab('enhance')}
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer relative ${
+                activeTab === 'enhance'
+                  ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5 mb-0.5 text-sky-600 flex-shrink-0" />
+              <span className="truncate">Enhance</span>
+              {isCurrentPageEnhanced && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1 right-1" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('adjust')}
-              className={`flex items-center justify-center py-2 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 activeTab === 'adjust'
                   ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5 mr-1 text-blue-600 flex-shrink-0" />
+              <Sliders className="w-3.5 h-3.5 mb-0.5 text-blue-600 flex-shrink-0" />
               <span className="truncate">Adjust</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('ocr')}
-              className={`flex items-center justify-center py-2 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer relative ${
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer relative ${
                 activeTab === 'ocr'
                   ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Brain className="w-3.5 h-3.5 mr-1 text-purple-600 flex-shrink-0" />
-              <span className="truncate">OCR & Read</span>
+              <Brain className="w-3.5 h-3.5 mb-0.5 text-purple-600 flex-shrink-0" />
+              <span className="truncate">OCR</span>
               {ocrResults.has(currentPage) && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1 right-1" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('export')}
-              className={`flex items-center justify-center py-2 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 activeTab === 'export'
                   ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Download className="w-3.5 h-3.5 mr-1 text-emerald-600 flex-shrink-0" />
+              <Download className="w-3.5 h-3.5 mb-0.5 text-emerald-600 flex-shrink-0" />
               <span className="truncate">Export</span>
             </button>
           </div>
@@ -482,6 +541,20 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 selectedPresetId={activeConfig.presetId}
                 onSelectPreset={handleApplyPreset}
                 onOpenAdjust={() => setActiveTab('adjust')}
+              />
+            )}
+
+            {activeTab === 'enhance' && (
+              <EnhancePanel
+                currentPage={currentPage}
+                totalPages={totalPages}
+                targetMode={targetMode}
+                adjustments={activeConfig.adjustments}
+                onTargetModeChange={setTargetMode}
+                onApplyProfile={handleApplyEnhanceProfile}
+                onChangeAdjustment={handleUpdateAdjustment}
+                onApplyEnhanceToAll={handleApplyCurrentToAll}
+                onResetEnhance={handleResetEnhance}
               />
             )}
 
@@ -564,6 +637,9 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             filterConfig={activeConfig}
             onPageChange={setCurrentPage}
             onResetPage={handleResetCurrentPage}
+            onQuickEnhance={handleQuickEnhance}
+            isEnhanceActive={activeTab === 'enhance'}
+            hasEnhanceResult={isCurrentPageEnhanced}
             onOpenOCR={() => {
               setActiveTab('ocr');
               setIsMobileSheetCollapsed(false);
@@ -606,6 +682,25 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
               >
                 <Sparkles className="w-3.5 h-3.5 mr-1" />
                 Filters
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('enhance');
+                  setIsMobileSheetCollapsed(false);
+                }}
+                className={`flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors relative ${
+                  activeTab === 'enhance' && !isMobileSheetCollapsed
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Wand2 className="w-3.5 h-3.5 mr-1" />
+                Enhance
+                {isCurrentPageEnhanced && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-1" />
+                )}
               </button>
 
               <button
@@ -708,6 +803,20 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                   selectedPresetId={activeConfig.presetId}
                   onSelectPreset={handleApplyPreset}
                   onOpenAdjust={() => setActiveTab('adjust')}
+                />
+              )}
+
+              {activeTab === 'enhance' && (
+                <EnhancePanel
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  targetMode={targetMode}
+                  adjustments={activeConfig.adjustments}
+                  onTargetModeChange={setTargetMode}
+                  onApplyProfile={handleApplyEnhanceProfile}
+                  onChangeAdjustment={handleUpdateAdjustment}
+                  onApplyEnhanceToAll={handleApplyCurrentToAll}
+                  onResetEnhance={handleResetEnhance}
                 />
               )}
 

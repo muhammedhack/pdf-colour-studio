@@ -1,17 +1,6 @@
 import type { FilterPresetId, ColorAdjustments } from '../../types/filters';
+import { isDefaultAdjustments } from '../../types/filters';
 import { processImageData } from './imageProcessing';
-
-function isDefaultAdjustments(adjustments: ColorAdjustments): boolean {
-  return (
-    adjustments.brightness === 100 &&
-    adjustments.contrast === 100 &&
-    adjustments.saturation === 100 &&
-    adjustments.exposure === 0 &&
-    adjustments.temperature === 0 &&
-    adjustments.hue === 0 &&
-    adjustments.sharpness === 0
-  );
-}
 
 /**
  * Applies preset & color adjustments directly in-place on an existing canvas,

@@ -4,6 +4,10 @@ import {
   buildAdaptiveBackgroundMap,
   applyDocumentScanPass,
 } from './documentScanner';
+import {
+  applyPrePresetEnhancements,
+  applyEdgeAwareClarity,
+} from './pageEnhancer';
 
 /**
  * Fast clamp utility
@@ -89,6 +93,7 @@ export function processImageData(
     hue = 0,
     sharpness = 0,
     bwThreshold = 128,
+    clarity = 0,
   } = adjustments;
 
   const hasExposure = exposure !== 0;
@@ -126,8 +131,12 @@ export function processImageData(
     h22 = 0.072 + cosA * 0.928 + sinA * 0.072;
   }
 
+  // 0. Pre-Preset Page Enhancement (Adaptive Shadow Removal, Auto Levels, Faint Ink Boost)
+  const isScanPreset = isDocumentScanPreset(presetId);
+  applyPrePresetEnhancements(data, width, height, adjustments, isScanPreset);
+
   // 1. Fast Document Scan Path (zero heap allocations, precomputed LUTs)
-  if (isDocumentScanPreset(presetId)) {
+  if (isScanPreset) {
     const bgMap = buildAdaptiveBackgroundMap(data, width, height);
     applyDocumentScanPass(data, width, height, presetId, bwThreshold, bgMap);
 
@@ -176,6 +185,10 @@ export function processImageData(
         data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
         data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
       }
+    }
+
+    if (clarity > 0) {
+      applyEdgeAwareClarity(data, width, height, clarity);
     }
 
     if (sharpness > 0) {
@@ -321,6 +334,10 @@ export function processImageData(
     data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
     data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
     data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+  }
+
+  if (clarity > 0) {
+    applyEdgeAwareClarity(data, width, height, clarity);
   }
 
   if (sharpness > 0) {
