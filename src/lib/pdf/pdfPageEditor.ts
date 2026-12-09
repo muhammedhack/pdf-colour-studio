@@ -62,7 +62,8 @@ export async function insertBlankPage(
   if (pageCount > 0) {
     const refIdx = Math.max(0, Math.min(pageCount - 1, afterPageNum - 1));
     const refPage = pdfDoc.getPage(refIdx);
-    const size = refPage.getSize();
+    const cropBox = refPage.getCropBox();
+    const size = cropBox.width > 0 && cropBox.height > 0 ? cropBox : refPage.getSize();
     const angle = ((refPage.getRotation().angle % 360) + 360) % 360;
     if (angle === 90 || angle === 270) {
       width = size.height;
@@ -276,6 +277,84 @@ export async function rotatePdfPage(
   const currentAngle = page.getRotation().angle;
   const nextAngle = (((currentAngle + deltaDegrees) % 360) + 360) % 360;
   page.setRotation(degrees(nextAngle));
+
+  const saved = await pdfDoc.save({ useObjectStreams: false });
+  return {
+    arrayBuffer: toFreshArrayBuffer(saved),
+  };
+}
+
+export interface NormalizedCropBox {
+  left: number;   // 0..1 from visual left
+  top: number;    // 0..1 from visual top
+  right: number;  // 0..1 from visual left
+  bottom: number; // 0..1 from visual top
+}
+
+/**
+ * Losslessly crops the specified page (or all pages) by updating PDF CropBox & MediaBox
+ * using visual normalized coordinates (accounting for page rotation 0/90/180/270).
+ */
+export async function cropPdfPages(
+  arrayBuffer: ArrayBuffer,
+  crop: NormalizedCropBox,
+  target: 'current' | 'all',
+  currentPageNum: number
+): Promise<{ arrayBuffer: ArrayBuffer }> {
+  const left = Math.max(0, Math.min(0.95, crop.left));
+  const top = Math.max(0, Math.min(0.95, crop.top));
+  const right = Math.max(left + 0.05, Math.min(1, crop.right));
+  const bottom = Math.max(top + 0.05, Math.min(1, crop.bottom));
+
+  if (right - left < 0.05 || bottom - top < 0.05) {
+    throw new Error('Crop area is too small. Please select at least 5% width and height.');
+  }
+
+  const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+  const pageCount = pdfDoc.getPageCount();
+
+  const pageIndices =
+    target === 'all'
+      ? Array.from({ length: pageCount }, (_, i) => i)
+      : [Math.max(0, Math.min(pageCount - 1, currentPageNum - 1))];
+
+  for (const idx of pageIndices) {
+    const page = pdfDoc.getPage(idx);
+    const rawCrop = page.getCropBox();
+    const base = rawCrop.width > 0 && rawCrop.height > 0 ? rawCrop : page.getMediaBox();
+    const { x: mx, y: my, width: mw, height: mh } = base;
+    const angle = ((page.getRotation().angle % 360) + 360) % 360;
+
+    let nx: number;
+    let ny: number;
+    let nw: number;
+    let nh: number;
+
+    if (angle === 90) {
+      nx = mx + top * mw;
+      nw = (bottom - top) * mw;
+      ny = my + left * mh;
+      nh = (right - left) * mh;
+    } else if (angle === 180) {
+      nx = mx + (1 - right) * mw;
+      nw = (right - left) * mw;
+      ny = my + top * mh;
+      nh = (bottom - top) * mh;
+    } else if (angle === 270) {
+      nx = mx + (1 - bottom) * mw;
+      nw = (bottom - top) * mw;
+      ny = my + (1 - right) * mh;
+      nh = (right - left) * mh;
+    } else {
+      nx = mx + left * mw;
+      nw = (right - left) * mw;
+      ny = my + (1 - bottom) * mh;
+      nh = (bottom - top) * mh;
+    }
+
+    page.setCropBox(nx, ny, nw, nh);
+    page.setMediaBox(nx, ny, nw, nh);
+  }
 
   const saved = await pdfDoc.save({ useObjectStreams: false });
   return {

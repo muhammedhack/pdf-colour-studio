@@ -8,7 +8,9 @@ import {
   duplicatePdfPage,
   movePdfPage,
   rotatePdfPage,
+  cropPdfPages,
 } from '../lib/pdf/pdfPageEditor';
+import type { NormalizedCropBox } from '../lib/pdf/pdfPageEditor';
 
 interface UsePageManagerOptions {
   loadedPDF: LoadedPDF;
@@ -318,6 +320,42 @@ export function usePageManager({
     ]
   );
 
+  const handleCropPages = useCallback(
+    async (
+      crop: NormalizedCropBox,
+      target: 'current' | 'all' = 'current',
+      pageNum: number = currentPage
+    ) => {
+      if (isMutatingPages) return;
+      setIsMutatingPages(true);
+      setPageEditError(null);
+
+      try {
+        pushHistorySnapshot(target === 'all' ? 'Crop All Pages' : `Crop Page ${pageNum}`);
+        const { arrayBuffer } = await cropPdfPages(
+          loadedPDF.arrayBuffer,
+          crop,
+          target,
+          pageNum
+        );
+        await onReplaceDocumentBuffer(arrayBuffer);
+      } catch (err: unknown) {
+        discardLastHistorySnapshot();
+        setPageEditError(err instanceof Error ? err.message : 'Failed to crop page.');
+      } finally {
+        setIsMutatingPages(false);
+      }
+    },
+    [
+      isMutatingPages,
+      currentPage,
+      loadedPDF.arrayBuffer,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
+      onReplaceDocumentBuffer,
+    ]
+  );
+
   const clearPageEditError = useCallback(() => {
     setPageEditError(null);
   }, []);
@@ -331,6 +369,7 @@ export function usePageManager({
     handleDuplicatePage,
     handleMovePage,
     handleRotatePage,
+    handleCropPages,
     clearPageEditError,
   };
 }

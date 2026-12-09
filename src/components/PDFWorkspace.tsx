@@ -120,6 +120,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     handleDuplicatePage,
     handleMovePage,
     handleRotatePage,
+    handleCropPages,
     clearPageEditError,
   } = usePageManager({
     loadedPDF,
@@ -453,6 +454,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onAddBlankPage={() => handleAddBlankPage(currentPage)}
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
+            onCropPages={(crop, target) => handleCropPages(crop, target, currentPage)}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />
@@ -654,6 +656,7 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onAddBlankPage={() => handleAddBlankPage(currentPage)}
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
+            onCropPages={(crop, target) => handleCropPages(crop, target, currentPage)}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />

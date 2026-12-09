@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { PageFilterConfig } from '../types/filters';
+import type { NormalizedCropBox } from '../lib/pdf/pdfPageEditor';
 import { PDFPageRenderer } from '../lib/pdf/pdfRenderer';
 import { applyFiltersToCanvas } from '../lib/filters/canvasFilters';
+import { CropOverlay } from './CropOverlay';
 import {
   ZoomIn,
   ZoomOut,
@@ -18,7 +20,17 @@ import {
   Undo2,
   Redo2,
   Wand2,
+  Crop,
+  Check,
+  X,
 } from 'lucide-react';
+
+const DEFAULT_CROP_BOX: NormalizedCropBox = {
+  left: 0.05,
+  top: 0.05,
+  right: 0.95,
+  bottom: 0.95,
+};
 
 interface PDFViewerProps {
   renderer: PDFPageRenderer;
@@ -41,6 +53,7 @@ interface PDFViewerProps {
   onAddBlankPage?: () => void;
   onRotateCurrentPage?: () => void;
   onDeleteCurrentPage?: () => void;
+  onCropPages?: (crop: NormalizedCropBox, target: 'current' | 'all') => Promise<void> | void;
   onUndo?: () => void;
   onRedo?: () => void;
 }
@@ -65,6 +78,7 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   onAddBlankPage,
   onRotateCurrentPage,
   onDeleteCurrentPage,
+  onCropPages,
   onUndo,
   onRedo,
 }) => {
@@ -77,6 +91,8 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   const [isRenderingBase, setIsRenderingBase] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [pageInputVal, setPageInputVal] = useState<string>(String(currentPage));
+  const [isCropMode, setIsCropMode] = useState<boolean>(false);
+  const [cropBox, setCropBox] = useState<NormalizedCropBox>(DEFAULT_CROP_BOX);
   const [displayDimensions, setDisplayDimensions] = useState<{ width: number; height: number } | null>(null);
 
   const animFrameRef = useRef<number | null>(null);
@@ -280,6 +296,26 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
             </button>
           )}
 
+          {onCropPages && (
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={() => {
+                setCropBox(DEFAULT_CROP_BOX);
+                setIsCropMode((prev) => !prev);
+              }}
+              className={`inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-40 ${
+                isCropMode
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/80'
+              }`}
+              title={`Crop Page ${currentPage} or All Pages`}
+            >
+              <Crop className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Crop</span>
+            </button>
+          )}
+
           {onDeleteCurrentPage && (
             <button
               type="button"
@@ -417,6 +453,74 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
         </div>
       </div>
 
+      {/* Interactive Crop Action Bar */}
+      {isCropMode && onCropPages && (
+        <div className="z-20 w-full px-4 py-2 bg-indigo-50 border-b border-indigo-200 flex items-center justify-between flex-wrap gap-2 text-xs">
+          <div className="flex items-center space-x-2">
+            <Crop className="w-4 h-4 text-indigo-600" />
+            <span className="font-bold text-indigo-950">Crop Mode</span>
+            <span className="hidden sm:inline text-indigo-700/80 text-[11px]">
+              Drag corners or edges to trim page margins
+            </span>
+          </div>
+
+          <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+            <button
+              type="button"
+              onClick={() => setCropBox({ left: 0.05, top: 0.05, right: 0.95, bottom: 0.95 })}
+              className="px-2 py-1 rounded-md bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
+            >
+              Trim 5%
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCropBox({ left: 0, top: 0, right: 1, bottom: 1 })}
+              className="px-2 py-1 rounded-md bg-white hover:bg-indigo-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
+            >
+              Reset Box
+            </button>
+
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={async () => {
+                await onCropPages(cropBox, 'current');
+                setIsCropMode(false);
+              }}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Crop Page {currentPage}</span>
+            </button>
+
+            {totalPages > 1 && (
+              <button
+                type="button"
+                disabled={isMutatingPages}
+                onClick={async () => {
+                  await onCropPages(cropBox, 'all');
+                  setIsCropMode(false);
+                }}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Crop All ({totalPages})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsCropMode(false)}
+              className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 font-semibold text-xs cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Cancel</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Canvas Scroll Area */}
       <div className="flex-1 overflow-auto p-4 sm:p-8 flex items-center justify-center">
         <div className="relative inline-block shadow-2xl rounded-sm border border-slate-300/60 bg-white">
@@ -439,6 +543,11 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
               height: displayDimensions ? `${displayDimensions.height}px` : 'auto',
             }}
           />
+
+          {/* Interactive Drag/Resize Crop Overlay */}
+          {isCropMode && displayDimensions && (
+            <CropOverlay crop={cropBox} onChange={setCropBox} />
+          )}
         </div>
       </div>
     </div>
