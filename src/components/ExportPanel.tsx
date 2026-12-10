@@ -5,8 +5,15 @@ import type {
   ILovePdfCompressionLevel,
 } from '../types/pdf';
 import type { FilterTargetMode } from '../hooks/usePDFFilters';
-import type { CompressionStats } from '../hooks/usePDFExport';
+import type { CompressionStats, SavedDriveFileInfo } from '../hooks/usePDFExport';
 import { checkILovePdfServerStatus, formatBytes } from '../lib/pdf/iLovePdfClient';
+import {
+  getConfiguredGoogleClientId,
+  getEnvGoogleClientId,
+  getUserGoogleClientId,
+  setUserGoogleClientId,
+  type GoogleDriveSourceInfo,
+} from '../lib/pdf/googleDriveApi';
 import {
   FileDown,
   Image,
@@ -14,6 +21,7 @@ import {
   Scissors,
   Flame,
   Cloud,
+  CloudUpload,
   ExternalLink,
   KeyRound,
   CheckCircle2,
@@ -25,6 +33,12 @@ interface ExportPanelProps {
   targetMode: FilterTargetMode;
   onTargetModeChange: (mode: FilterTargetMode) => void;
   onExportPDF: (quality: ExportQuality, compressionMode: CompressionMode) => void;
+  onSaveToGoogleDrive?: (
+    quality: ExportQuality,
+    compressionMode: CompressionMode,
+    overwriteExisting: boolean,
+    explicitClientId?: string
+  ) => void;
   onCompressWithILovePdf?: (
     quality: ExportQuality,
     level: ILovePdfCompressionLevel,
@@ -34,6 +48,8 @@ interface ExportPanelProps {
   onOpenSplit?: () => void;
   isExporting: boolean;
   compressionStats?: CompressionStats | null;
+  driveSource?: GoogleDriveSourceInfo;
+  savedDriveFile?: SavedDriveFileInfo | null;
 }
 
 const ILOVEPDF_KEY_STORAGE = 'pdf_studio_ilovepdf_public_key';
@@ -44,16 +60,22 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   targetMode,
   onTargetModeChange,
   onExportPDF,
+  onSaveToGoogleDrive,
   onCompressWithILovePdf,
   onExportImage,
   onOpenSplit,
   isExporting,
   compressionStats,
+  driveSource,
+  savedDriveFile,
 }) => {
   const [selectedQuality, setSelectedQuality] = useState<ExportQuality>('high');
   const [compressionMode, setCompressionMode] = useState<CompressionMode>('smart');
   const [iLoveLevel, setILoveLevel] = useState<ILovePdfCompressionLevel>('recommended');
   const [hasServerKey, setHasServerKey] = useState<boolean>(false);
+  const [overwriteDriveFile, setOverwriteDriveFile] = useState<boolean>(false);
+  const [showDriveClientSetup, setShowDriveClientSetup] = useState<boolean>(false);
+  const [googleClientId, setGoogleClientId] = useState<string>(() => getUserGoogleClientId());
   const [userApiKey, setUserApiKey] = useState<string>(() => {
     try {
       return typeof window !== 'undefined' ? window.localStorage.getItem(ILOVEPDF_KEY_STORAGE) || '' : '';
@@ -89,6 +111,13 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   };
 
   const canRunILovePdf = hasServerKey || userApiKey.trim().length > 0;
+  const hasEnvGoogleClient = Boolean(getEnvGoogleClientId());
+  const effectiveGoogleClientId = (getConfiguredGoogleClientId() || googleClientId).trim();
+
+  const handleGoogleClientIdChange = (val: string) => {
+    setGoogleClientId(val);
+    setUserGoogleClientId(val);
+  };
 
   const qualityOptions: { id: ExportQuality; label: string; desc: string; dpi: string }[] = [
     { id: 'high', label: 'High Resolution', desc: 'Optimal crispness for text & graphics', dpi: '220 DPI' },
@@ -520,6 +549,108 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             ? `Download Extreme Compressed PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`
             : `Download Compressed PDF (${totalPages} ${totalPages === 1 ? 'Page' : 'Pages'})`}
         </button>
+
+        {/* Save Back to Google Drive Card */}
+        {onSaveToGoogleDrive && (
+          <div className="p-3 bg-gradient-to-br from-blue-50/90 to-indigo-50/70 border border-blue-200/80 rounded-2xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-xs text-blue-950 flex items-center">
+                  <CloudUpload className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
+                  Save to Google Drive
+                </p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  {driveSource
+                    ? 'Save edited PDF back to Drive or replace the source file.'
+                    : 'Upload your edited PDF directly to Google Drive.'}
+                </p>
+              </div>
+              {!hasEnvGoogleClient && (
+                <button
+                  type="button"
+                  onClick={() => setShowDriveClientSetup((prev) => !prev)}
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 cursor-pointer flex-shrink-0"
+                >
+                  <KeyRound className="w-3 h-3 mr-1" />
+                  {effectiveGoogleClientId ? 'Client ID Set' : 'Set Client ID'}
+                </button>
+              )}
+            </div>
+
+            {!hasEnvGoogleClient && showDriveClientSetup && (
+              <div className="space-y-1 bg-white p-2.5 rounded-xl border border-blue-100">
+                <label className="text-[11px] font-semibold text-slate-700 block">
+                  Google OAuth Client ID
+                </label>
+                <input
+                  type="text"
+                  value={googleClientId}
+                  onChange={(e) => handleGoogleClientIdChange(e.target.value)}
+                  placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+            )}
+
+            {driveSource && (
+              <label className="flex items-center space-x-2 text-[11px] text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={overwriteDriveFile}
+                  onChange={(e) => setOverwriteDriveFile(e.target.checked)}
+                  className="accent-blue-600 rounded"
+                />
+                <span className="truncate">
+                  Update original Drive file (<strong>{driveSource.fileName}</strong>)
+                </span>
+              </label>
+            )}
+
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => {
+                if (!effectiveGoogleClientId) {
+                  setShowDriveClientSetup(true);
+                  return;
+                }
+                onSaveToGoogleDrive(
+                  selectedQuality,
+                  compressionMode,
+                  overwriteDriveFile,
+                  effectiveGoogleClientId
+                );
+              }}
+              className="w-full inline-flex items-center justify-center py-2.5 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50 transition-all shadow-xs cursor-pointer"
+            >
+              <CloudUpload className="w-3.5 h-3.5 mr-1.5" />
+              {!effectiveGoogleClientId
+                ? 'Set Google OAuth Client ID to Save'
+                : overwriteDriveFile && driveSource
+                ? 'Update Original File in Google Drive'
+                : 'Save PDF to Google Drive'}
+            </button>
+
+            {savedDriveFile && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex items-center justify-between gap-2">
+                <span className="truncate font-semibold">
+                  {savedDriveFile.updatedExisting ? 'Updated' : 'Saved'}: {savedDriveFile.name}
+                </span>
+                {savedDriveFile.webViewLink && (
+                  <a
+                    href={savedDriveFile.webViewLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center space-x-1 text-emerald-700 hover:text-emerald-950 font-bold underline flex-shrink-0"
+                  >
+                    <span>Open</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Single Page Image Export */}
         <div className="pt-2 border-t border-slate-200/70">

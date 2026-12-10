@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { usePDFDocument } from './hooks/usePDFDocument';
+import { parseGoogleDriveLaunchState } from './lib/pdf/googleDriveApi';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { UploadArea } from './components/UploadArea';
@@ -19,9 +20,15 @@ export function App() {
     isLoading,
     loadingStatus,
     error,
+    pendingDriveLaunch,
+    targetDriveFolderId,
     renderer,
     loadFile,
     loadFromUrl,
+    loadFromDriveFileId,
+    authorizeAndOpenDriveFile,
+    handleDriveLaunchState,
+    clearPendingDriveLaunch,
     loadSample,
     replaceDocumentBuffer,
     resetDocument,
@@ -31,13 +38,20 @@ export function App() {
 
   useEffect(() => {
     if (autoLoadedRef.current) return;
+    const driveState = parseGoogleDriveLaunchState(window.location.search);
+    if (driveState) {
+      autoLoadedRef.current = true;
+      void handleDriveLaunchState(driveState);
+      return;
+    }
+
     const params = new URLSearchParams(window.location.search);
     const linkParam = params.get('url') || params.get('drive');
     if (linkParam && linkParam.trim()) {
       autoLoadedRef.current = true;
       void loadFromUrl(linkParam.trim());
     }
-  }, [loadFromUrl]);
+  }, [handleDriveLaunchState, loadFromUrl]);
 
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -68,6 +82,7 @@ export function App() {
           <PDFWorkspace
             loadedPDF={loadedPDF}
             renderer={renderer}
+            targetDriveFolderId={targetDriveFolderId}
             onReplaceDocumentBuffer={replaceDocumentBuffer}
             onOpenNew={resetDocument}
           />
@@ -87,6 +102,10 @@ export function App() {
           <UploadArea
             onFileSelect={loadFile}
             onUrlSelect={loadFromUrl}
+            onOpenDriveFileId={loadFromDriveFileId}
+            onAuthorizeDriveOpen={authorizeAndOpenDriveFile}
+            pendingDriveLaunch={pendingDriveLaunch}
+            onDismissPendingDrive={clearPendingDriveLaunch}
             onSampleSelect={loadSample}
             isLoading={isLoading}
             loadingStatus={loadingStatus}

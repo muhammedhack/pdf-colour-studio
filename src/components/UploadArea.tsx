@@ -10,7 +10,24 @@ import {
   ClipboardPaste,
   X,
   CheckCircle2,
+  FolderOpen,
+  KeyRound,
+  LogOut,
+  FileText,
+  RefreshCw,
 } from 'lucide-react';
+import {
+  getConfiguredGoogleClientId,
+  getEnvGoogleClientId,
+  getGoogleDriveAccessToken,
+  getUserGoogleClientId,
+  listGoogleDrivePdfFiles,
+  setUserGoogleClientId,
+  signInWithGoogleDrive,
+  signOutGoogleDrive,
+  type GoogleDriveFileItem,
+  type GoogleDriveLaunchState,
+} from '../lib/pdf/googleDriveApi';
 
 function extractPdfOrDriveUrl(rawText: string, strictPdfOrDriveOnly: boolean): string | null {
   if (!rawText || !rawText.trim()) return null;
@@ -47,6 +64,10 @@ function extractPdfOrDriveUrl(rawText: string, strictPdfOrDriveOnly: boolean): s
 interface UploadAreaProps {
   onFileSelect: (file: File) => void;
   onUrlSelect: (url: string) => void;
+  onOpenDriveFileId?: (fileId: string, options?: { accessToken?: string }) => void;
+  onAuthorizeDriveOpen?: (fileId: string, explicitClientId?: string) => void;
+  pendingDriveLaunch?: GoogleDriveLaunchState | null;
+  onDismissPendingDrive?: () => void;
   onSampleSelect: () => void;
   isLoading: boolean;
   loadingStatus?: string | null;
@@ -56,6 +77,10 @@ interface UploadAreaProps {
 export const UploadArea: React.FC<UploadAreaProps> = ({
   onFileSelect,
   onUrlSelect,
+  onOpenDriveFileId,
+  onAuthorizeDriveOpen,
+  pendingDriveLaunch,
+  onDismissPendingDrive,
   onSampleSelect,
   isLoading,
   loadingStatus,
@@ -65,6 +90,14 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [driveUrl, setDriveUrl] = useState('');
   const [autoDetectedFromClipboard, setAutoDetectedFromClipboard] = useState(false);
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() => getGoogleDriveAccessToken());
+  const [userClientId, setUserClientId] = useState<string>(() => getUserGoogleClientId());
+  const [showDriveConfig, setShowDriveConfig] = useState<boolean>(false);
+  const [showDriveBrowser, setShowDriveBrowser] = useState<boolean>(false);
+  const [driveFiles, setDriveFiles] = useState<GoogleDriveFileItem[]>([]);
+  const [driveSearch, setDriveSearch] = useState<string>('');
+  const [isLoadingDriveList, setIsLoadingDriveList] = useState<boolean>(false);
+  const [driveAuthError, setDriveAuthError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const driveUrlRef = useRef(driveUrl);
   const dismissedClipboardUrlRef = useRef<string | null>(null);
@@ -154,6 +187,59 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
     setDriveUrl('');
     setAutoDetectedFromClipboard(false);
     setValidationError(null);
+  };
+
+  const hasEnvClientId = Boolean(getEnvGoogleClientId());
+  const effectiveClientId = (hasEnvClientId ? getEnvGoogleClientId() : userClientId).trim();
+
+  const handleSaveClientId = (val: string) => {
+    setUserClientId(val);
+    setUserGoogleClientId(val);
+    setDriveAuthError(null);
+  };
+
+  const refreshDriveFiles = useCallback(async (token: string, query = '') => {
+    setIsLoadingDriveList(true);
+    setDriveAuthError(null);
+    try {
+      const files = await listGoogleDrivePdfFiles(token, query, 20);
+      setDriveFiles(files);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to fetch Drive files.';
+      setDriveAuthError(message);
+      if (!getGoogleDriveAccessToken()) {
+        setDriveAccessToken(null);
+      }
+    } finally {
+      setIsLoadingDriveList(false);
+    }
+  }, []);
+
+  const handleSignInDriveAndBrowse = async () => {
+    if (!getConfiguredGoogleClientId() && !userClientId.trim()) {
+      setShowDriveConfig(true);
+      setDriveAuthError('Enter your Google OAuth Client ID first to sign in to Google Drive.');
+      return;
+    }
+
+    setDriveAuthError(null);
+    try {
+      const token = await signInWithGoogleDrive(userClientId.trim() || undefined);
+      setDriveAccessToken(token);
+      setShowDriveBrowser(true);
+      await refreshDriveFiles(token, driveSearch);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Google Drive sign-in failed.';
+      setDriveAuthError(message);
+    }
+  };
+
+  const handleSignOutDrive = () => {
+    signOutGoogleDrive();
+    setDriveAccessToken(null);
+    setDriveFiles([]);
+    setShowDriveBrowser(false);
+    setDriveAuthError(null);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -302,22 +388,219 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
                 Open from Google Drive or PDF Link
               </h4>
               <p className="text-[11px] text-slate-500">
-                Paste a Google Drive share link (file/view, open?id=), Google Docs link, or direct PDF URL
+                Paste a Drive link, open via Drive &ldquo;Open with&rdquo;, or sign in to browse private PDFs
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {autoDetectedFromClipboard && driveUrl.trim() && (
               <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
                 <CheckCircle2 className="w-3 h-3 mr-1 text-indigo-600" />
                 Copied link ready
               </span>
             )}
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
-              Anyone with the link
-            </span>
+            {driveAccessToken ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showDriveBrowser;
+                    setShowDriveBrowser(next);
+                    if (next) {
+                      void refreshDriveFiles(driveAccessToken, driveSearch);
+                    }
+                  }}
+                  className="inline-flex items-center space-x-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{showDriveBrowser ? 'Hide My Drive' : 'Browse My Drive'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOutDrive}
+                  className="inline-flex items-center space-x-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 cursor-pointer transition-colors"
+                  title="Sign out from Google Drive session"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Sign Out</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => void handleSignInDriveAndBrowse()}
+                  className="inline-flex items-center space-x-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 cursor-pointer transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Connect My Drive</span>
+                </button>
+                {!hasEnvClientId && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDriveConfig((prev) => !prev)}
+                    className="inline-flex items-center space-x-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer transition-colors"
+                    title="Configure Google OAuth Client ID"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>{effectiveClientId ? 'Client ID Set' : 'OAuth ID'}</span>
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
+
+        {/* Google Drive ?state= / Private File Launch Prompt */}
+        {pendingDriveLaunch?.fileId && (
+          <div className="mb-3 p-3.5 rounded-xl bg-blue-50/90 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-blue-950 flex items-center space-x-1.5">
+                <FolderOpen className="w-4 h-4 text-blue-600" />
+                <span>Private Google Drive PDF Detected</span>
+              </p>
+              <p className="text-[11px] text-blue-800/90">
+                Authorize your Google account to open Drive file ID{' '}
+                <code className="px-1 py-0.5 rounded bg-white/80 text-[10px] font-mono">
+                  {pendingDriveLaunch.fileId.slice(0, 14)}...
+                </code>{' '}
+                and enable saving changes back to Drive.
+              </p>
+            </div>
+            <div className="flex items-center space-x-2 flex-shrink-0">
+              {onAuthorizeDriveOpen && (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => {
+                    if (!effectiveClientId) {
+                      setShowDriveConfig(true);
+                      setDriveAuthError('Enter your Google OAuth Client ID below first.');
+                      return;
+                    }
+                    onAuthorizeDriveOpen(pendingDriveLaunch.fileId!, effectiveClientId);
+                  }}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <span>Authorize &amp; Open</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onDismissPendingDrive && (
+                <button
+                  type="button"
+                  onClick={onDismissPendingDrive}
+                  className="p-1.5 rounded-lg bg-white text-slate-500 hover:text-slate-700 border border-blue-200 cursor-pointer"
+                  title="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Optional Google OAuth Client ID Configuration */}
+        {!hasEnvClientId && showDriveConfig && (
+          <div className="mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-slate-700">
+                Google OAuth 2.0 Client ID (Web Application)
+              </label>
+              <span className="text-[10px] text-slate-500">
+                Saved locally in browser (or set VITE_GOOGLE_CLIENT_ID)
+              </span>
+            </div>
+            <input
+              type="text"
+              value={userClientId}
+              onChange={(e) => handleSaveClientId(e.target.value)}
+              placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+              className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-blue-500 font-mono"
+            />
+          </div>
+        )}
+
+        {/* Google Drive Auth / List Error */}
+        {driveAuthError && (
+          <div className="mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+            <span>{driveAuthError}</span>
+            <button
+              type="button"
+              onClick={() => setDriveAuthError(null)}
+              className="text-amber-600 hover:text-amber-900 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Private Google Drive PDF Browser */}
+        {driveAccessToken && showDriveBrowser && (
+          <div className="mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200/90 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={driveSearch}
+                onChange={(e) => setDriveSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void refreshDriveFiles(driveAccessToken, driveSearch);
+                  }
+                }}
+                placeholder="Search PDFs in your Google Drive..."
+                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="button"
+                disabled={isLoadingDriveList}
+                onClick={() => void refreshDriveFiles(driveAccessToken, driveSearch)}
+                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDriveList ? 'animate-spin text-blue-600' : ''}`} />
+                <span>Search</span>
+              </button>
+            </div>
+
+            {isLoadingDriveList ? (
+              <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center space-x-2">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                <span>Loading your Google Drive PDFs...</span>
+              </div>
+            ) : driveFiles.length === 0 ? (
+              <p className="py-3 text-center text-xs text-slate-500">
+                No PDF files matched in your Google Drive.
+              </p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-lg border border-slate-200">
+                {driveFiles.map((file) => {
+                  const sizeMb = file.size ? `${(Number(file.size) / (1024 * 1024)).toFixed(2)} MB` : '';
+                  return (
+                    <button
+                      key={file.id}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => onOpenDriveFileId?.(file.id, { accessToken: driveAccessToken })}
+                      className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-blue-50/70 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <FileText className="w-4 h-4 text-rose-500 flex-shrink-0" />
+                        <span className="text-xs font-semibold text-slate-800 truncate">
+                          {file.name}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 font-mono ml-2 flex-shrink-0">
+                        {sizeMb || 'Open'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleUrlSubmit} className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">

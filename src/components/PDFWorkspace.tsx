@@ -47,6 +47,7 @@ import {
 interface PDFWorkspaceProps {
   loadedPDF: LoadedPDF;
   renderer: PDFPageRenderer;
+  targetDriveFolderId?: string;
   onReplaceDocumentBuffer: (nextBuffer: ArrayBuffer) => Promise<LoadedPDF>;
   onOpenNew: () => void;
 }
@@ -56,9 +57,10 @@ type TabType = 'filters' | 'enhance' | 'adjust' | 'ocr' | 'pages' | 'export';
 export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
   loadedPDF,
   renderer,
+  targetDriveFolderId,
   onReplaceDocumentBuffer,
 }) => {
-  const { doc, info, dimensions } = loadedPDF;
+  const { doc, info, dimensions, driveSource } = loadedPDF;
   const totalPages = doc.numPages;
 
   const {
@@ -105,8 +107,10 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     progress,
     exportError,
     compressionStats,
+    savedDriveFile,
     triggerExport,
     triggerILovePdfCompress,
+    triggerSaveToGoogleDrive,
     exportSingleImage,
     cancelExport,
   } = usePDFExport();
@@ -285,6 +289,28 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
       compressionMode,
       loadedPDF.arrayBuffer
     );
+  };
+
+  const handleSaveToGoogleDrive = (
+    quality: ExportQuality,
+    compressionMode: CompressionMode,
+    overwriteExisting: boolean,
+    explicitClientId?: string
+  ) => {
+    void triggerSaveToGoogleDrive({
+      doc,
+      dimensions,
+      pageConfigs,
+      defaultConfig: globalConfig,
+      quality,
+      fileName: info.name,
+      compressionMode,
+      arrayBuffer: loadedPDF.arrayBuffer,
+      driveSource,
+      targetFolderId: targetDriveFolderId,
+      overwriteExisting,
+      explicitClientId,
+    });
   };
 
   const handleCompressWithILovePdf = (
@@ -614,11 +640,14 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                 targetMode={targetMode}
                 onTargetModeChange={setTargetMode}
                 onExportPDF={handleExportPDF}
+                onSaveToGoogleDrive={handleSaveToGoogleDrive}
                 onCompressWithILovePdf={handleCompressWithILovePdf}
                 onExportImage={handleExportImage}
                 onOpenSplit={() => setIsSplitModalOpen(true)}
                 isExporting={progress.isExporting}
                 compressionStats={compressionStats}
+                driveSource={driveSource}
+                savedDriveFile={savedDriveFile}
               />
             )}
           </div>
@@ -908,11 +937,14 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
                   targetMode={targetMode}
                   onTargetModeChange={setTargetMode}
                   onExportPDF={handleExportPDF}
+                  onSaveToGoogleDrive={handleSaveToGoogleDrive}
                   onCompressWithILovePdf={handleCompressWithILovePdf}
                   onExportImage={handleExportImage}
                   onOpenSplit={() => setIsSplitModalOpen(true)}
                   isExporting={progress.isExporting}
                   compressionStats={compressionStats}
+                  driveSource={driveSource}
+                  savedDriveFile={savedDriveFile}
                 />
               )}
             </div>

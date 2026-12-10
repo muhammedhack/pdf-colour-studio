@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import type { PageDimensions, PDFDocumentInfo } from '../../types/pdf';
+import type { GoogleDriveSourceInfo } from './googleDriveApi';
 
 // Helper to compute absolute public asset URLs for PDF.js worker, WASM decoders and fonts
 function getAssetUrl(relativePath: string): string {
@@ -22,6 +23,7 @@ export interface LoadedPDF {
   info: PDFDocumentInfo;
   dimensions: PageDimensions[];
   arrayBuffer: ArrayBuffer;
+  driveSource?: GoogleDriveSourceInfo;
 }
 
 export async function loadPDFDocument(file: File | ArrayBuffer, fileName: string = 'document.pdf'): Promise<LoadedPDF> {

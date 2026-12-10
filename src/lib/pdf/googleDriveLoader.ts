@@ -119,7 +119,7 @@ export function parseRemotePdfUrl(rawInput: string): ParsedPdfUrl {
   };
 }
 
-function hasPdfMagicHeader(buffer: ArrayBuffer): boolean {
+export function hasPdfMagicHeader(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength < 5) return false;
   const checkLen = Math.min(buffer.byteLength, 1024);
   const bytes = new Uint8Array(buffer, 0, checkLen);
@@ -130,7 +130,7 @@ function hasPdfMagicHeader(buffer: ArrayBuffer): boolean {
   return ascii.includes('%PDF-');
 }
 
-function ensurePdfExtension(name: string): string {
+export function ensurePdfExtension(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return 'document.pdf';
   return trimmed.toLowerCase().endsWith('.pdf') ? trimmed : `${trimmed}.pdf`;

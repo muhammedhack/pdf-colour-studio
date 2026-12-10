@@ -15,12 +15,24 @@ import {
   triggerBlobDownload,
 } from '../lib/pdf/pdfExporter';
 import { compressPdfViaILovePdf } from '../lib/pdf/iLovePdfClient';
+import {
+  savePdfToGoogleDrive,
+  signInWithGoogleDrive,
+  type GoogleDriveSourceInfo,
+} from '../lib/pdf/googleDriveApi';
 import * as pdfjs from 'pdfjs-dist';
 
 export interface CompressionStats {
   originalBytes: number;
   compressedBytes: number;
   engineLabel: string;
+}
+
+export interface SavedDriveFileInfo {
+  id: string;
+  name: string;
+  webViewLink?: string;
+  updatedExisting: boolean;
 }
 
 export function usePDFExport() {
@@ -34,6 +46,7 @@ export function usePDFExport() {
   });
   const [error, setError] = useState<string | null>(null);
   const [compressionStats, setCompressionStats] = useState<CompressionStats | null>(null);
+  const [savedDriveFile, setSavedDriveFile] = useState<SavedDriveFileInfo | null>(null);
   const cancelRequestedRef = useRef<boolean>(false);
 
   const triggerExport = useCallback(
@@ -259,6 +272,169 @@ export function usePDFExport() {
     []
   );
 
+  const triggerSaveToGoogleDrive = useCallback(
+    async (options: {
+      doc: pdfjs.PDFDocumentProxy;
+      dimensions: PageDimensions[];
+      pageConfigs: Map<number, PageFilterConfig>;
+      defaultConfig: PageFilterConfig;
+      quality: ExportQuality;
+      fileName: string;
+      compressionMode?: CompressionMode;
+      arrayBuffer?: ArrayBuffer;
+      driveSource?: GoogleDriveSourceInfo;
+      targetFolderId?: string;
+      overwriteExisting?: boolean;
+      explicitClientId?: string;
+    }) => {
+      const {
+        doc,
+        dimensions,
+        pageConfigs,
+        defaultConfig,
+        quality,
+        fileName,
+        compressionMode = 'smart',
+        arrayBuffer,
+        driveSource,
+        targetFolderId,
+        overwriteExisting = false,
+        explicitClientId,
+      } = options;
+
+      cancelRequestedRef.current = false;
+      setError(null);
+      setSavedDriveFile(null);
+
+      try {
+        // Authorize directly inside click handler before async rendering so browser never blocks popup
+        setProgress({
+          currentPage: 0,
+          totalPages: doc.numPages,
+          percentage: 3,
+          statusText: 'Authorizing Google Drive access...',
+          isExporting: true,
+          canCancel: false,
+        });
+
+        const accessToken = await signInWithGoogleDrive(explicitClientId);
+
+        setProgress({
+          currentPage: 0,
+          totalPages: doc.numPages,
+          percentage: 8,
+          statusText: 'Rendering edited PDF for Google Drive...',
+          isExporting: true,
+          canCancel: true,
+        });
+
+        const outBytes = await exportFilteredPDF({
+          doc,
+          dimensions,
+          pageConfigs,
+          defaultConfig,
+          quality,
+          compressionMode,
+          arrayBuffer,
+          fileName,
+          skipDownload: true,
+          onProgress: (p) =>
+            setProgress({
+              ...p,
+              percentage: Math.max(8, Math.round(p.percentage * 0.72)),
+              statusText: p.statusText,
+            }),
+          shouldCancel: () => cancelRequestedRef.current,
+        });
+
+        if (cancelRequestedRef.current) {
+          throw new Error('Export was cancelled by user.');
+        }
+
+        const shouldOverwrite = Boolean(overwriteExisting && driveSource?.fileId);
+        const cleanBase = fileName.replace(/\.[^/.]+$/, '');
+        const targetFileName = shouldOverwrite
+          ? driveSource?.fileName || fileName
+          : `${cleanBase}_edited.pdf`;
+
+        setProgress({
+          currentPage: doc.numPages,
+          totalPages: doc.numPages,
+          percentage: 85,
+          statusText: shouldOverwrite
+            ? 'Updating original file in Google Drive...'
+            : 'Uploading new PDF to Google Drive...',
+          isExporting: true,
+          canCancel: false,
+        });
+
+        const saved = await savePdfToGoogleDrive({
+          bytes: outBytes,
+          fileName: targetFileName,
+          accessToken,
+          existingFileId: driveSource?.fileId,
+          parents: driveSource?.parents || (targetFolderId ? [targetFolderId] : undefined),
+          overwriteExisting: shouldOverwrite,
+        });
+
+        setSavedDriveFile({
+          id: saved.id,
+          name: saved.name,
+          webViewLink: saved.webViewLink || `https://drive.google.com/file/d/${saved.id}/view`,
+          updatedExisting: shouldOverwrite,
+        });
+
+        if (arrayBuffer && arrayBuffer.byteLength > 0) {
+          setCompressionStats({
+            originalBytes: arrayBuffer.byteLength,
+            compressedBytes: outBytes.byteLength,
+            engineLabel: 'Google Drive Save',
+          });
+        }
+
+        setProgress({
+          currentPage: doc.numPages,
+          totalPages: doc.numPages,
+          percentage: 100,
+          statusText: 'Saved to Google Drive!',
+          isExporting: false,
+          canCancel: false,
+        });
+
+        try {
+          confetti({
+            particleCount: 75,
+            spread: 70,
+            origin: { y: 0.6 },
+          });
+        } catch {
+          // non-critical
+        }
+      } catch (err: unknown) {
+        if (cancelRequestedRef.current) {
+          setProgress((prev) => ({
+            ...prev,
+            isExporting: false,
+            statusText: 'Save cancelled.',
+          }));
+        } else {
+          const message = err instanceof Error ? err.message : 'Failed to save PDF to Google Drive.';
+          setError(message);
+          setProgress((prev) => ({
+            ...prev,
+            isExporting: false,
+            statusText: 'Google Drive upload failed.',
+          }));
+        }
+      } finally {
+        setTimeout(() => {
+          setProgress((prev) => ({ ...prev, isExporting: false }));
+        }, 1200);
+      }
+    },
+    []
+  );
+
   const exportSingleImage = useCallback(
     async (
       doc: pdfjs.PDFDocumentProxy,
@@ -298,8 +474,10 @@ export function usePDFExport() {
     progress,
     exportError: error,
     compressionStats,
+    savedDriveFile,
     triggerExport,
     triggerILovePdfCompress,
+    triggerSaveToGoogleDrive,
     exportSingleImage,
     cancelExport,
   };
