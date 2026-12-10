@@ -190,7 +190,7 @@ export const UploadArea: React.FC<UploadAreaProps> = ({
   };
 
   const hasEnvClientId = Boolean(getEnvGoogleClientId());
-  const effectiveClientId = (hasEnvClientId ? getEnvGoogleClientId() : userClientId).trim();
+  const effectiveClientId = (getEnvGoogleClientId() || userClientId.trim() || getConfiguredGoogleClientId()).trim();
 
   const handleSaveClientId = (val: string) => {
     setUserClientId(val);

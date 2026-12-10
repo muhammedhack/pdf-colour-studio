@@ -1,10 +1,13 @@
 import { ensurePdfExtension, hasPdfMagicHeader } from './googleDriveLoader';
 
 export const GOOGLE_DRIVE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.install',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
 ].join(' ');
 
+const DEFAULT_PUBLIC_GOOGLE_CLIENT_ID =
+  '622842520002-kipoihe7s547j6vapinakfrtshpl2f62.apps.googleusercontent.com';
 const GOOGLE_CLIENT_ID_STORAGE = 'pdf_studio_google_client_id';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
@@ -105,9 +108,9 @@ export function setUserGoogleClientId(clientId: string): void {
   }
 }
 
-/** Resolves the effective Google OAuth Client ID (env takes priority over localStorage). */
+/** Resolves the effective Google OAuth Client ID (env, then localStorage, then built-in app client ID). */
 export function getConfiguredGoogleClientId(): string {
-  return getEnvGoogleClientId() || getUserGoogleClientId();
+  return getEnvGoogleClientId() || getUserGoogleClientId() || DEFAULT_PUBLIC_GOOGLE_CLIENT_ID;
 }
 
 /** Returns cached in-memory Google Drive OAuth access token if still valid. */
