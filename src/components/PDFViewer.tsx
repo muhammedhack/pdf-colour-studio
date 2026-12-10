@@ -1,9 +1,15 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { PageFilterConfig } from '../types/filters';
 import type { NormalizedCropBox } from '../lib/pdf/pdfPageEditor';
+import {
+  DEFAULT_PERSPECTIVE_QUAD,
+  detectCanvasSkewAngle,
+  type PerspectiveQuad,
+} from '../lib/pdf/pageAlignment';
 import { PDFPageRenderer } from '../lib/pdf/pdfRenderer';
 import { applyFiltersToCanvas } from '../lib/filters/canvasFilters';
 import { CropOverlay } from './CropOverlay';
+import { AlignOverlay } from './AlignOverlay';
 import {
   ZoomIn,
   ZoomOut,
@@ -21,6 +27,9 @@ import {
   Redo2,
   Wand2,
   Crop,
+  Compass,
+  Sparkles,
+  RotateCcw,
   Check,
   X,
 } from 'lucide-react';
@@ -54,6 +63,8 @@ interface PDFViewerProps {
   onRotateCurrentPage?: () => void;
   onDeleteCurrentPage?: () => void;
   onCropPages?: (crop: NormalizedCropBox, target: 'current' | 'all') => Promise<void> | void;
+  onStraightenPages?: (angleDeg: number, target: 'current' | 'all') => Promise<void> | void;
+  onPerspectiveAlignPage?: (quad: PerspectiveQuad) => Promise<void> | void;
   onUndo?: () => void;
   onRedo?: () => void;
 }
@@ -79,6 +90,8 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   onRotateCurrentPage,
   onDeleteCurrentPage,
   onCropPages,
+  onStraightenPages,
+  onPerspectiveAlignPage,
   onUndo,
   onRedo,
 }) => {
@@ -93,6 +106,10 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
   const [pageInputVal, setPageInputVal] = useState<string>(String(currentPage));
   const [isCropMode, setIsCropMode] = useState<boolean>(false);
   const [cropBox, setCropBox] = useState<NormalizedCropBox>(DEFAULT_CROP_BOX);
+  const [isAlignMode, setIsAlignMode] = useState<boolean>(false);
+  const [alignSubMode, setAlignSubMode] = useState<'straighten' | 'perspective'>('straighten');
+  const [alignAngle, setAlignAngle] = useState<number>(0);
+  const [alignQuad, setAlignQuad] = useState<PerspectiveQuad>(DEFAULT_PERSPECTIVE_QUAD);
   const [displayDimensions, setDisplayDimensions] = useState<{ width: number; height: number } | null>(null);
 
   const animFrameRef = useRef<number | null>(null);
@@ -301,6 +318,8 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
               type="button"
               disabled={isMutatingPages}
               onClick={() => {
+                setIsAlignMode(false);
+                setAlignAngle(0);
                 setCropBox(DEFAULT_CROP_BOX);
                 setIsCropMode((prev) => !prev);
               }}
@@ -313,6 +332,28 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
             >
               <Crop className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Crop</span>
+            </button>
+          )}
+
+          {(onStraightenPages || onPerspectiveAlignPage) && (
+            <button
+              type="button"
+              disabled={isMutatingPages}
+              onClick={() => {
+                setIsCropMode(false);
+                setAlignAngle(0);
+                setAlignQuad(DEFAULT_PERSPECTIVE_QUAD);
+                setIsAlignMode((prev) => !prev);
+              }}
+              className={`inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-40 ${
+                isAlignMode
+                  ? 'bg-teal-600 text-white shadow-2xs'
+                  : 'bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 border border-slate-200/80'
+              }`}
+              title={`Align / Straighten Page ${currentPage}`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Align</span>
             </button>
           )}
 
@@ -521,6 +562,175 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
         </div>
       )}
 
+      {/* Interactive Align & Deskew Action Bar */}
+      {isAlignMode && (onStraightenPages || onPerspectiveAlignPage) && (
+        <div className="z-20 w-full px-4 py-2 bg-teal-50 border-b border-teal-200 flex items-center justify-between flex-wrap gap-2 text-xs">
+          <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+            <div className="flex items-center space-x-1.5">
+              <Compass className="w-4 h-4 text-teal-600" />
+              <span className="font-bold text-teal-950">Align</span>
+            </div>
+
+            <div className="inline-flex rounded-lg bg-white border border-teal-200 p-0.5">
+              <button
+                type="button"
+                onClick={() => setAlignSubMode('straighten')}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                  alignSubMode === 'straighten'
+                    ? 'bg-teal-600 text-white'
+                    : 'text-slate-600 hover:text-teal-700'
+                }`}
+              >
+                Straighten
+              </button>
+              {onPerspectiveAlignPage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlignAngle(0);
+                    setAlignSubMode('perspective');
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    alignSubMode === 'perspective'
+                      ? 'bg-teal-600 text-white'
+                      : 'text-slate-600 hover:text-teal-700'
+                  }`}
+                >
+                  4-Corner Fix
+                </button>
+              )}
+            </div>
+          </div>
+
+          {alignSubMode === 'straighten' && onStraightenPages ? (
+            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const source = pristineCanvasRef.current || displayCanvasRef.current;
+                  if (source) {
+                    setAlignAngle(detectCanvasSkewAngle(source));
+                  }
+                }}
+                className="inline-flex items-center space-x-1 px-2 py-1 rounded-md bg-white hover:bg-teal-100 text-teal-700 border border-teal-200 text-[11px] font-semibold cursor-pointer"
+                title="Automatically detect skew angle from text lines"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Auto Detect</span>
+              </button>
+
+              <div className="flex items-center space-x-1.5 bg-white border border-teal-200 rounded-md px-2 py-0.5">
+                <input
+                  type="range"
+                  min={-25}
+                  max={25}
+                  step={0.1}
+                  value={alignAngle}
+                  onChange={(e) => setAlignAngle(Number(e.target.value))}
+                  className="w-24 sm:w-32 accent-teal-600 cursor-pointer"
+                  aria-label="Fine straighten angle"
+                />
+                <span className="font-mono text-[11px] font-semibold text-slate-700 w-12 text-right">
+                  {alignAngle > 0 ? `+${alignAngle.toFixed(1)}°` : `${alignAngle.toFixed(1)}°`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAlignAngle(0)}
+                  className="text-slate-400 hover:text-teal-700 cursor-pointer"
+                  title="Reset angle to 0°"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={isMutatingPages || Math.abs(alignAngle) < 0.05}
+                onClick={async () => {
+                  await onStraightenPages(alignAngle, 'current');
+                  setAlignAngle(0);
+                  setIsAlignMode(false);
+                }}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Apply Page {currentPage}</span>
+              </button>
+
+              {totalPages > 1 && (
+                <button
+                  type="button"
+                  disabled={isMutatingPages || Math.abs(alignAngle) < 0.05}
+                  onClick={async () => {
+                    await onStraightenPages(alignAngle, 'all');
+                    setAlignAngle(0);
+                    setIsAlignMode(false);
+                  }}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Apply All ({totalPages})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAlignAngle(0);
+                  setIsAlignMode(false);
+                }}
+                className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 font-semibold text-xs cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </div>
+          ) : (
+            onPerspectiveAlignPage && (
+              <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                <span className="hidden md:inline text-teal-700/80 text-[11px] mr-1">
+                  Drag the 4 corner handles onto the page corners
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setAlignQuad(DEFAULT_PERSPECTIVE_QUAD)}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-teal-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset Corners
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isMutatingPages}
+                  onClick={async () => {
+                    await onPerspectiveAlignPage(alignQuad);
+                    setAlignQuad(DEFAULT_PERSPECTIVE_QUAD);
+                    setIsAlignMode(false);
+                  }}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Flatten Page {currentPage}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlignQuad(DEFAULT_PERSPECTIVE_QUAD);
+                    setIsAlignMode(false);
+                  }}
+                  className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 font-semibold text-xs cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            )
+          )}
+        </div>
+      )}
+
       {/* Main Canvas Scroll Area */}
       <div className="flex-1 overflow-auto p-4 sm:p-8 flex items-center justify-center">
         <div className="relative inline-block shadow-2xl rounded-sm border border-slate-300/60 bg-white">
@@ -541,12 +751,25 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({
             style={{
               width: displayDimensions ? `${displayDimensions.width}px` : 'auto',
               height: displayDimensions ? `${displayDimensions.height}px` : 'auto',
+              transform:
+                isAlignMode && alignSubMode === 'straighten' && alignAngle !== 0
+                  ? `rotate(${alignAngle}deg)`
+                  : undefined,
             }}
           />
 
           {/* Interactive Drag/Resize Crop Overlay */}
           {isCropMode && displayDimensions && (
             <CropOverlay crop={cropBox} onChange={setCropBox} />
+          )}
+
+          {/* Interactive Alignment Grid / 4-Corner Perspective Overlay */}
+          {isAlignMode && displayDimensions && (
+            <AlignOverlay
+              mode={alignSubMode}
+              quad={alignQuad}
+              onQuadChange={setAlignQuad}
+            />
           )}
         </div>
       </div>

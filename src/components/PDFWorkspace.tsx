@@ -121,6 +121,8 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
     handleMovePage,
     handleRotatePage,
     handleCropPages,
+    handleStraightenPages,
+    handlePerspectiveAlignPage,
     clearPageEditError,
   } = usePageManager({
     loadedPDF,
@@ -455,6 +457,8 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
             onCropPages={(crop, target) => handleCropPages(crop, target, currentPage)}
+            onStraightenPages={(angle, target) => handleStraightenPages(angle, target, currentPage)}
+            onPerspectiveAlignPage={(quad) => handlePerspectiveAlignPage(quad, currentPage)}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />
@@ -657,6 +661,8 @@ export const PDFWorkspace: React.FC<PDFWorkspaceProps> = ({
             onRotateCurrentPage={() => handleRotatePage(currentPage)}
             onDeleteCurrentPage={() => handleDeletePage(currentPage)}
             onCropPages={(crop, target) => handleCropPages(crop, target, currentPage)}
+            onStraightenPages={(angle, target) => handleStraightenPages(angle, target, currentPage)}
+            onPerspectiveAlignPage={(quad) => handlePerspectiveAlignPage(quad, currentPage)}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />

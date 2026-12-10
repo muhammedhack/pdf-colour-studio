@@ -11,6 +11,11 @@ import {
   cropPdfPages,
 } from '../lib/pdf/pdfPageEditor';
 import type { NormalizedCropBox } from '../lib/pdf/pdfPageEditor';
+import {
+  straightenPdfPages,
+  perspectiveAlignPdfPage,
+} from '../lib/pdf/pageAlignment';
+import type { PerspectiveQuad } from '../lib/pdf/pageAlignment';
 
 interface UsePageManagerOptions {
   loadedPDF: LoadedPDF;
@@ -356,6 +361,81 @@ export function usePageManager({
     ]
   );
 
+  const handleStraightenPages = useCallback(
+    async (
+      angleDeg: number,
+      target: 'current' | 'all' = 'current',
+      pageNum: number = currentPage
+    ) => {
+      if (isMutatingPages || Math.abs(angleDeg) < 0.05) return;
+      setIsMutatingPages(true);
+      setPageEditError(null);
+
+      try {
+        pushHistorySnapshot(
+          target === 'all'
+            ? `Straighten All Pages (${angleDeg.toFixed(1)}°)`
+            : `Straighten Page ${pageNum} (${angleDeg.toFixed(1)}°)`
+        );
+        const { arrayBuffer } = await straightenPdfPages(
+          loadedPDF.arrayBuffer,
+          loadedPDF.doc,
+          angleDeg,
+          target,
+          pageNum
+        );
+        await onReplaceDocumentBuffer(arrayBuffer);
+      } catch (err: unknown) {
+        discardLastHistorySnapshot();
+        setPageEditError(err instanceof Error ? err.message : 'Failed to straighten page.');
+      } finally {
+        setIsMutatingPages(false);
+      }
+    },
+    [
+      isMutatingPages,
+      currentPage,
+      loadedPDF.arrayBuffer,
+      loadedPDF.doc,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
+      onReplaceDocumentBuffer,
+    ]
+  );
+
+  const handlePerspectiveAlignPage = useCallback(
+    async (quad: PerspectiveQuad, pageNum: number = currentPage) => {
+      if (isMutatingPages) return;
+      setIsMutatingPages(true);
+      setPageEditError(null);
+
+      try {
+        pushHistorySnapshot(`Perspective Align Page ${pageNum}`);
+        const { arrayBuffer } = await perspectiveAlignPdfPage(
+          loadedPDF.arrayBuffer,
+          loadedPDF.doc,
+          pageNum,
+          quad
+        );
+        await onReplaceDocumentBuffer(arrayBuffer);
+      } catch (err: unknown) {
+        discardLastHistorySnapshot();
+        setPageEditError(err instanceof Error ? err.message : 'Failed to align perspective.');
+      } finally {
+        setIsMutatingPages(false);
+      }
+    },
+    [
+      isMutatingPages,
+      currentPage,
+      loadedPDF.arrayBuffer,
+      loadedPDF.doc,
+      pushHistorySnapshot,
+      discardLastHistorySnapshot,
+      onReplaceDocumentBuffer,
+    ]
+  );
+
   const clearPageEditError = useCallback(() => {
     setPageEditError(null);
   }, []);
@@ -370,6 +450,8 @@ export function usePageManager({
     handleMovePage,
     handleRotatePage,
     handleCropPages,
+    handleStraightenPages,
+    handlePerspectiveAlignPage,
     clearPageEditError,
   };
 }
